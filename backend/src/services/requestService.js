@@ -81,6 +81,13 @@ function createRequestService({ repo, availability, storage, clock = () => new D
     return r;
   }
 
+  // Phiếu đang chờ duyệt kèm competing: phiếu khác đang chờ duyệt cùng phòng, giao khung giờ (phiếu chờ duyệt chưa giữ phòng).
+  async function withCompeting(r) {
+    if (r.status !== 'PENDING') return toRequest(r);
+    const rows = await repo.listCompetingRequests({ id: r.id, roomId: r.room.id, startAt: r.startAt, endAt: r.endAt });
+    return { ...toRequest(r), competing: rows.map((c) => ({ id: c.id, code: reqCode(c.requestNo), startAt: c.startAt.toISOString(), endAt: c.endAt.toISOString() })) };
+  }
+
   async function checkRefs(user, data) {
     const room = await repo.findRoom(data.roomId);
     if (!room) throw validation([{ field: 'roomId', message: 'Phòng không tồn tại.' }]);
@@ -133,7 +140,7 @@ function createRequestService({ repo, availability, storage, clock = () => new D
       // Người duyệt xem được phiếu có bước của đơn vị mình (đang chờ, đã xử lý hay đã hủy theo).
       const viaOrg = user.role === 'APPROVER' && r && r.steps.some((s) => s.approverOrgId === user.organizationId);
       if (!r || (!canSeeAll && !viaOrg && r.requesterId !== user.id)) throw notFound();
-      return toRequest(r);
+      return withCompeting(r);
     },
 
     /**
@@ -213,7 +220,8 @@ function createRequestService({ repo, availability, storage, clock = () => new D
       const submitted = await repo.submitRequest(id, steps, now, { userId: user.id, action: 'REQUEST_SUBMITTED', entityType: 'usage_request', entityId: id, before: { status: 'DRAFT' }, after: { status: 'PENDING' } });
       // null nghĩa là có yêu cầu khác gửi hoặc hủy phiếu này trước.
       if (!submitted) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu đã được gửi hoặc hủy.');
-      return toRequest(submitted);
+      // Không chặn: phiếu chờ duyệt chưa giữ phòng, chỉ báo cho người gửi biết có phiếu khác đang tranh cùng khung giờ.
+      return withCompeting(submitted);
     },
 
     /**

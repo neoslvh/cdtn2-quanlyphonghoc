@@ -1,4 +1,5 @@
 // Tầng repository: mã QR của phòng và thiết bị, check-in, báo hỏng (FR-05, FR-18, FR-19). Không chứa quy tắc nghiệp vụ.
+const { Prisma } = require('@prisma/client');
 const { isUniqueViolation } = require('../errors');
 const { audit, missing } = require('./common');
 
@@ -73,6 +74,23 @@ function createFacilityRepo(prisma) {
         if (!count) return false;
         await audit(tx, { userId, action: 'REQUEST_RETURNED', entityType: 'usage_request', entityId: requestId, after: { returnedAt: now.toISOString(), returnNote: note, items } });
         return true;
+      }),
+
+    /**
+     * Phòng đã bàn giao, quá giờ kết thúc (end_at <= cutoff) mà chưa nhận trả và chưa nhắc: đánh dấu đã nhắc và gửi thông báo
+     * cho mọi nhân viên cơ sở vật chất đang hoạt động, trong một giao dịch. UPDATE ... RETURNING có điều kiện chưa nhắc nên
+     * mỗi biên bản chỉ được nhắc một lần. Trả danh sách phiếu vừa nhắc.
+     */
+    notifyOverdueReturns: ({ now, cutoff, title, message }) =>
+      prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw(Prisma.sql`
+          UPDATE usage_handover h SET overdue_notified_at = ${now} FROM usage_request u, room rm
+          WHERE u.id = h.request_id AND rm.id = u.room_id AND h.returned_at IS NULL AND h.overdue_notified_at IS NULL AND u.end_at <= ${cutoff}
+          RETURNING u.id, u.request_no AS "requestNo", u.end_at AS "endAt", rm.code AS "roomCode"`);
+        if (!rows.length) return [];
+        const staff = await tx.user.findMany({ where: { role: 'FACILITY_STAFF', status: 'ACTIVE' }, select: { id: true } });
+        if (staff.length) await tx.notification.createMany({ data: rows.flatMap((r) => staff.map((s) => ({ userId: s.id, requestId: r.id, title, message: message(r) }))) });
+        return rows;
       }),
 
     findIncident: (id) => prisma.incidentReport.findUnique({ where: { id }, include: incidentInclude }).catch(missing),

@@ -38,6 +38,29 @@ const toTicket = (t) => ({ id: t.id, incidentId: t.incidentId, equipmentId: t.eq
 
 const invalid = (message) => new ApiError(409, 'INVALID_STATE', message);
 const notFound = (what) => new ApiError(404, 'NOT_FOUND', `Không tìm thấy ${what}.`);
+// Quá giờ kết thúc bao lâu mà chưa nhận trả thì nhắc nhân viên cơ sở vật chất.
+const RETURN_GRACE_MS = 15 * 60 * 1000;
+const AFFECTED_TITLE = 'Phòng sắp sử dụng có thay đổi';
+
+/**
+ * Báo cho người đăng ký của các phiếu đã duyệt sắp dùng phòng khi phòng hoặc thiết bị trong phòng đổi tình trạng (FR-20).
+ * what là câu mô tả thay đổi. Không tự hủy phiếu, Phòng Quản trị cơ sở vật chất liên hệ bố trí lại nếu cần.
+ */
+// Thông báo là phần phụ: lỗi gửi chỉ ghi log, không làm hỏng thao tác chính đã lưu (báo hỏng, sửa phòng, sửa thiết bị).
+const notifyUpcoming = (repo, { roomId, now, excludeId, what }) =>
+  repo
+    .notifyUpcomingInRoom({
+      roomId,
+      now,
+      excludeId,
+      title: AFFECTED_TITLE,
+      message: (r) => `${what} Yêu cầu ${reqCode(r.requestNo)} lúc ${fmtTime(r.startAt)} có thể bị ảnh hưởng, Phòng Quản trị cơ sở vật chất sẽ liên hệ nếu cần đổi phòng hoặc thiết bị.`,
+    })
+    .catch((err) => {
+      console.error('Gửi thông báo phiếu sắp dùng phòng lỗi:', err.message);
+      return 0;
+    });
+
 const fmtTime = (d) => d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
 
 function createFacilityService({ repo, storage, clock = () => new Date() }) {
@@ -127,15 +150,17 @@ function createFacilityService({ repo, storage, clock = () => new Date() }) {
       // Thiết bị đã báo hỏng hoặc đang bảo trì thì không báo lại, tránh báo trùng và đổi sai trạng thái bảo trì.
       if (e.status !== 'GOOD') throw invalid(e.status === 'BROKEN' ? `Thiết bị ${e.assetCode} đã được báo hỏng và đang chờ xử lý.` : `Thiết bị ${e.assetCode} đang bảo trì.`);
       const imagePath = file ? await storage.save(file.buffer, ext) : null;
+      let i;
       try {
-        const i = await repo.createIncident({ requestId: r.id, equipmentId: e.id, reportedBy: user.id, description, imagePath, imageName: file ? path.basename(file.originalname).slice(0, 255) : null, now });
+        i = await repo.createIncident({ requestId: r.id, equipmentId: e.id, reportedBy: user.id, description, imagePath, imageName: file ? path.basename(file.originalname).slice(0, 255) : null, now });
         // null: thiết bị vừa bị người khác báo hỏng giữa lúc kiểm tra và lúc ghi.
         if (!i) throw invalid(`Thiết bị ${e.assetCode} đã được báo hỏng và đang chờ xử lý.`);
-        return toIncident(i);
       } catch (err) {
         if (imagePath && storage.remove) await storage.remove(imagePath);
         throw err;
       }
+      await notifyUpcoming(repo, { roomId: r.room.id, now, excludeId: r.id, what: `Thiết bị ${e.assetCode} (${e.name}) ở phòng ${r.room.code} vừa được báo hỏng.` });
+      return toIncident(i);
     },
 
     /**
@@ -153,6 +178,18 @@ function createFacilityService({ repo, storage, clock = () => new Date() }) {
       const items = (await repo.listRoomEquipment(r.room.id)).map(snapshot);
       if (!(await repo.createHandover({ requestId: r.id, userId: user.id, now, note, items }))) throw invalid('Yêu cầu này đã được bàn giao.');
       return toRequest(await repo.findRequest(r.id));
+    },
+
+    /** Nhắc nhân viên cơ sở vật chất các phòng đã bàn giao, quá giờ kết thúc 15 phút mà chưa nhận trả. Gọi định kỳ từ server.js. */
+    async notifyOverdueReturns() {
+      const now = clock();
+      const rows = await repo.notifyOverdueReturns({
+        now,
+        cutoff: new Date(now.getTime() - RETURN_GRACE_MS),
+        title: 'Phòng chưa được nhận trả',
+        message: (r) => `Yêu cầu ${reqCode(r.requestNo)} ở phòng ${r.roomCode} đã quá giờ kết thúc ${fmtTime(r.endAt)} nhưng chưa nhận trả phòng.`,
+      });
+      return rows.length;
     },
 
     /** Nhận trả phòng sau khi dùng: lưu người, thời điểm, ghi chú và tình trạng thiết bị lúc nhận trả. Lỗi: NOT_FOUND, INVALID_STATE, VALIDATION_ERROR. */
@@ -207,4 +244,4 @@ function createFacilityService({ repo, storage, clock = () => new Date() }) {
   };
 }
 
-module.exports = { createFacilityService, toEquipment };
+module.exports = { createFacilityService, toEquipment, notifyUpcoming };

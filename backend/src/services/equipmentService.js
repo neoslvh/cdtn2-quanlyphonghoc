@@ -1,7 +1,7 @@
 const { ApiError, isUniqueViolation } = require('../errors');
 const { isUuid, validation } = require('../http');
 const { checkEquipment, checkEquipmentFilter } = require('../validators/equipment');
-const { toEquipment } = require('./facilityService');
+const { notifyUpcoming, toEquipment } = require('./facilityService');
 const { reqCode } = require('./requestService');
 
 // Tầng service: quản lý thiết bị (FR-04, SCRUM-9) và lịch đã duyệt của phòng (FR-11, SCRUM-16).
@@ -22,7 +22,9 @@ const usageOf = (r) => {
   return 'APPROVED';
 };
 
-function createEquipmentService({ repo }) {
+const STATUS_TEXT = { BROKEN: 'bị hỏng', MAINTENANCE: 'đang bảo trì' };
+
+function createEquipmentService({ repo, clock = () => new Date() }) {
   async function checkRoom(roomId) {
     if (roomId && !(await repo.findRoom(roomId))) throw validation([{ field: 'roomId', message: 'Phòng không tồn tại.' }]);
   }
@@ -66,7 +68,12 @@ function createEquipmentService({ repo }) {
       const data = checkEquipment(body);
       await checkRoom(data.roomId);
       if (await repo.findEquipmentByCode(data.assetCode, current.id)) throw dupCode();
-      return save(() => repo.updateEquipment(current.id, data, (e) => ({ userId: user.id, action: 'EQUIPMENT_UPDATED', entityType: 'equipment', entityId: e.id, before: pick(current), after: pick(e) })));
+      const saved = await save(() => repo.updateEquipment(current.id, data, (e) => ({ userId: user.id, action: 'EQUIPMENT_UPDATED', entityType: 'equipment', entityId: e.id, before: pick(current), after: pick(e) })));
+      // Thiết bị từ Tốt sang Hỏng hoặc Bảo trì thì báo các phiếu đã duyệt sắp dùng phòng (FR-20).
+      if (current.status === 'GOOD' && data.status !== 'GOOD' && saved.room) {
+        await notifyUpcoming(repo, { roomId: saved.room.id, now: clock(), what: `Thiết bị ${saved.assetCode} (${saved.name}) ở phòng ${saved.room.code} ${STATUS_TEXT[data.status]}.` });
+      }
+      return saved;
     },
 
     /**

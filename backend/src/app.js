@@ -54,8 +54,8 @@ function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcrypt
   app.use('/api', approvalRuleRoutes({ service: createApprovalRuleService({ repo: db }), guards }));
   app.use('/api', reportRoutes({ service: createReportService({ repo: db }), guards }));
   app.use('/api', auditRoutes({ service: createAuditService(db), guards }));
-  app.use('/api', roomRoutes({ service: createRoomService(db), guards }));
-  app.use('/api', equipmentRoutes({ service: createEquipmentService({ repo: db }), guards }));
+  app.use('/api', roomRoutes({ service: createRoomService(db, clock), guards }));
+  app.use('/api', equipmentRoutes({ service: createEquipmentService({ repo: db, clock }), guards }));
   app.use('/api', facilityRoutes({ service: createFacilityService({ repo: db, storage, clock }), guards }));
 
   // API không tồn tại luôn trả JSON, không được rơi vào fallback React khi deploy chung một service.

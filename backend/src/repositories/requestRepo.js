@@ -110,6 +110,24 @@ function createRequestRepo(prisma) {
         return done;
       }, TX),
 
+    /** Phiếu khác đang chờ duyệt cùng phòng và giao khung giờ, gửi sớm trước. Phiếu chờ duyệt chưa giữ phòng nên có thể tranh nhau. */
+    listCompetingRequests: ({ id, roomId, startAt, endAt }) =>
+      prisma.usageRequest.findMany({
+        where: { id: { not: id }, roomId, status: 'PENDING', startAt: { lt: endAt }, endAt: { gt: startAt } },
+        select: { id: true, requestNo: true, startAt: true, endAt: true },
+        orderBy: { submittedAt: 'asc' },
+      }),
+
+    /** Một thông báo cho người đăng ký của mỗi phiếu đã duyệt sắp dùng phòng (bắt đầu sau now). Trả số phiếu được báo. */
+    notifyUpcomingInRoom: async ({ roomId, now, excludeId, title, message }) => {
+      const rows = await prisma.usageRequest.findMany({
+        where: { roomId, status: 'APPROVED', startAt: { gt: now }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+        select: { id: true, requestNo: true, requesterId: true, startAt: true },
+      });
+      if (rows.length) await prisma.notification.createMany({ data: rows.map((r) => ({ userId: r.requesterId, requestId: r.id, title, message: message(r) })) });
+      return rows.length;
+    },
+
     addAttachment: (requestId, data) => prisma.requestAttachment.create({ data: { requestId, ...data } }),
 
     /**
