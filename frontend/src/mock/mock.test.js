@@ -201,6 +201,7 @@ describe('duyệt yêu cầu', () => {
     const done = (await call('POST', `/requests/${r.id}/approve`, {})).request;
     expect([done.status, done.steps.map((s) => s.status)]).toEqual(['APPROVED', ['APPROVED', 'APPROVED']]);
     expect((await call('GET', '/approvals')).items.map((x) => x.id)).not.toContain(r.id);
+    expect((await call('GET', '/approvals?scope=handled')).items.map((x) => x.id)).toContain(r.id);
     await fails(call('POST', `/requests/${r.id}/approve`, {}), 409, 'INVALID_STATE');
   });
 

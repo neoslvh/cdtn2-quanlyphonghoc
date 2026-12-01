@@ -11,6 +11,25 @@ const NAME = { PROJECTOR: 'Máy chiếu', MICROPHONE: 'Micro', AUDIO: 'Loa', AIR
 export const EQUIPMENT_TYPES = Object.keys(PREFIX);
 const STATUSES = ['GOOD', 'BROKEN', 'MAINTENANCE'];
 
+// Khoảng giờ kết thúc trong (07:00, 21:30] chưa có quy tắc khung giờ đang bật phủ, như approvalChain.uncoveredWindows ở máy chủ.
+const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const toHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+function uncovered(rules) {
+  const spans = rules
+    .filter((r) => r.active && (r.condition.timeFrom || r.condition.timeTo) && !r.condition.minParticipants)
+    .map((r) => [Math.max(420, r.condition.timeFrom ? toMin(r.condition.timeFrom) : 0), Math.min(1290, r.condition.timeTo ? toMin(r.condition.timeTo) : 1440)])
+    .filter(([a, b]) => a < b)
+    .sort((x, y) => x[0] - y[0]);
+  const gaps = [];
+  let at = 420;
+  for (const [a, b] of spans) {
+    if (a > at) gaps.push({ from: toHHMM(at), to: toHHMM(a) });
+    at = Math.max(at, b);
+  }
+  if (at < 1290) gaps.push({ from: toHHMM(at), to: '21:30' });
+  return gaps;
+}
+
 const roomToken = (r) => `qr-room-${r.code}`;
 // Thiết bị sinh từ số lượng thiết bị của từng phòng trong dữ liệu giả.
 export const equipment = rooms.flatMap((r) =>
@@ -210,7 +229,7 @@ export function facilityRoutes(route) {
     }),
 
     // ---- Quy tắc duyệt (FR-16)
-    route('GET', '/approval-rules', () => ({ items: approvalRules.slice().sort((a, b) => a.priority - b.priority) })),
+    route('GET', '/approval-rules', () => ({ items: approvalRules.slice().sort((a, b) => a.priority - b.priority), uncovered: uncovered(approvalRules) })),
     route('POST', '/approval-rules', (m, q, b) => {
       const rule = { id: nextId('rule'), active: true };
       saveRule(rule, b || {});

@@ -385,7 +385,8 @@ const routes = [
     n.read = true;
     return { notification: n };
   }),
-  route('GET', '/approvals', (m, q) => paginate(requests.filter((r) => r.status === 'PENDING'), q)),
+  // Máy chủ giả không phân đơn vị: scope=handled trả các phiếu đã có bước được đồng ý hoặc từ chối.
+  route('GET', '/approvals', (m, q) => paginate(requests.filter((r) => (q.get('scope') === 'handled' ? r.steps.some((s) => ['APPROVED', 'REJECTED'].includes(s.status)) : r.status === 'PENDING')), q)),
   route('POST', '/requests/([^/]+)/approve', (m, q, b) => ({ request: approveRequest(findRequest(m[1]), b) })),
   route('POST', '/requests/([^/]+)/reject', (m, q, b) => ({ request: rejectRequest(findRequest(m[1]), b) })),
   route('POST', '/requests/([^/]+)/submit', (m) => ({ request: submitRequest(findRequest(m[1])) })),

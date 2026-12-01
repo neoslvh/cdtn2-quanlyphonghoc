@@ -14,6 +14,7 @@ const describe = (c = {}) => [
 // Quản trị viên thêm, sửa, bật tắt quy tắc; máy chủ dùng các quy tắc đang bật để sinh chuỗi duyệt khi gửi phiếu.
 export default function ApprovalRules() {
   const [items, setItems] = useState([]);
+  const [uncovered, setUncovered] = useState([]);
   const [orgs, setOrgs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -24,7 +25,7 @@ export default function ApprovalRules() {
   const load = useCallback(() => {
     setLoading(true);
     api('/approval-rules')
-      .then((d) => { setItems(d.items); setError(null); })
+      .then((d) => { setItems(d.items); setUncovered(d.uncovered || []); setError(null); })
       .catch(setError)
       .finally(() => setLoading(false));
   }, []);
@@ -85,6 +86,15 @@ export default function ApprovalRules() {
       <div className="app-content">
         {pending && <PendingApi what="cấu hình quy tắc duyệt" jira="SCRUM-17, SCRUM-21" />}
         {error && !pending && <Alert type="error" showIcon title={error.message} style={{ marginBottom: 16 }} />}
+        {uncovered.length > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            title={`Chưa có quy tắc khung giờ nào phủ ${uncovered.map((g) => `${g.from} đến ${g.to}`).join(', ')}`}
+            description="Phiếu kết thúc trong khoảng này chỉ còn bước của Phòng Quản trị cơ sở vật chất. Bật lại hoặc thêm quy tắc khung giờ nếu cần đơn vị khác duyệt."
+          />
+        )}
         <div className="panel">
           <div className="form-row" style={{ alignItems: 'center' }}>
             <h2 style={{ margin: 0 }}>Danh sách quy tắc</h2>

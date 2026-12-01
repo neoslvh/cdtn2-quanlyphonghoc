@@ -15,7 +15,7 @@ export default function Notifications() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   // Người duyệt không có trang chi tiết yêu cầu nên không hiện liên kết.
-  const canOpenRequest = ['REQUESTER', 'ADMIN', 'FACILITY_STAFF'].includes(user.role);
+  const canOpenRequest = ['REQUESTER', 'ADMIN', 'FACILITY_STAFF', 'APPROVER'].includes(user.role);
 
   const latest = useRef(0);
   // Chỉ lần gọi mới nhất được ghi vào bảng, phản hồi cũ đến muộn bị bỏ.

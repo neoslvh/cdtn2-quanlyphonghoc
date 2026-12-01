@@ -13,6 +13,8 @@ export default function RequestDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  // Người duyệt vào chi tiết từ trang duyệt yêu cầu nên quay về đó.
+  const back = user.role === 'APPROVER' ? '/approvals' : '/requests';
   const [r, setR] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -27,7 +29,7 @@ export default function RequestDetail() {
   if (!r) {
     return (
       <div className="app-content">
-        {error ? <Alert type="error" showIcon title={error.status === 404 ? 'Không tìm thấy yêu cầu.' : error.message} action={<Link to="/requests">Về danh sách</Link>} /> : <Spin />}
+        {error ? <Alert type="error" showIcon title={error.status === 404 ? 'Không tìm thấy yêu cầu.' : error.message} action={<Link to={back}>Về danh sách</Link>} /> : <Spin />}
       </div>
     );
   }
@@ -108,7 +110,7 @@ export default function RequestDetail() {
         <RequestUsage r={r} owner={owner} onChange={setR} />
         <p className="print-only">In lúc {new Date().toLocaleString('vi-VN')} từ Hệ thống quản lý phòng học và thiết bị.</p>
         <div className="form-actions">
-          <Button onClick={() => navigate('/requests')}>Về danh sách</Button>
+          <Button onClick={() => navigate(back)}>Về danh sách</Button>
           {/* FR-15: phiếu chỉ in khi đã duyệt hoàn tất, để thể hiện đủ các cấp xác nhận. */}
           {r.status === 'APPROVED' && <Button onClick={() => window.print()}>In phiếu / Lưu PDF</Button>}
           {r.status === 'APPROVED' && <Button type="primary" loading={busy} onClick={downloadPdf}>Tải phiếu PDF</Button>}

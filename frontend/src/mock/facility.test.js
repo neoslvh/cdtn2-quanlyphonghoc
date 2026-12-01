@@ -130,6 +130,15 @@ describe('quy tắc duyệt và báo cáo', () => {
     expect(rule).toMatchObject({ active: false, condition: { minParticipants: 200 } });
   });
 
+  test('tắt quy tắc buổi tối thì danh sách báo khoảng 18:00 đến 21:30 chưa có quy tắc phủ', async () => {
+    const list = await call('GET', '/approval-rules');
+    expect(list.uncovered).toEqual([]);
+    const evening = list.items.find((x) => x.condition.timeFrom === '18:00');
+    await call('PATCH', `/approval-rules/${evening.id}`, { active: false });
+    expect((await call('GET', '/approval-rules')).uncovered).toEqual([{ from: '18:00', to: '21:30' }]);
+    await call('PATCH', `/approval-rules/${evening.id}`, { active: true });
+  });
+
   test('báo cáo đếm yêu cầu theo trạng thái và giờ sử dụng phòng trong khoảng thời gian', async () => {
     const r = await approved();
     const from = encodeURIComponent(dayjs().format());
