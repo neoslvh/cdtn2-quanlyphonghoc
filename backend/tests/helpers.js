@@ -28,6 +28,7 @@ function fakeDb() {
   const notifications = [];
   const equipment = [];
   const incidents = [];
+  const tickets = [];
   const rules = RULES.map((r, i) => ({ id: `00000000-0000-4000-9100-${String(i + 1).padStart(12, '0')}`, code: r.code, name: r.name, priority: r.priority, condition: { ...r.condition }, targetOrgId: ORGS[r.org].id, active: true }));
   const ruleView = (r) => ({ ...r, targetOrg: ORGS.find((o) => o.id === r.targetOrgId) });
   let requestNo = 0;
@@ -60,6 +61,7 @@ function fakeDb() {
     equipment,
     incidents,
     rules,
+    tickets,
     countRooms: async () => rooms.length,
     findOrganization: async (oid) => ORGS.find((o) => o.id === oid) || null,
     listOrganizations: async () => ORGS,
@@ -330,14 +332,53 @@ function fakeDb() {
       audit.push({ userId, action: 'REQUEST_CHECKED_IN', entityType: 'usage_request', entityId: requestId, after: { roomId } });
       return true;
     },
-    createIncident: async ({ requestId, equipmentId, reportedBy, description, imagePath, imageName }) => {
+    createIncident: async ({ requestId, equipmentId, reportedBy, description, imagePath, imageName, now }) => {
       const e = equipment.find((x) => x.id === equipmentId);
       if (e.status !== 'GOOD') return null;
       e.status = 'BROKEN';
-      const i = { id: `50000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, requestId, equipmentId, reportedBy, description, imagePath, imageName, status: 'OPEN', createdAt: new Date() };
+      const i = { id: `50000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, requestId, equipmentId, reportedBy, description, imagePath, imageName, status: 'OPEN', createdAt: now || new Date() };
       incidents.push(i);
       audit.push({ userId: reportedBy, action: 'INCIDENT_REPORTED', entityType: 'incident_report', entityId: i.id });
       return incidentView(i);
+    },
+    findIncident: async (iid) => (incidents.find((i) => i.id === iid) ? incidentView(incidents.find((i) => i.id === iid)) : null),
+    findTicket: async (tid) => tickets.find((t) => t.id === tid) || null,
+    createTicket: async ({ incidentId, equipmentId, userId, note, now }) => {
+      const i = incidents.find((x) => x.id === incidentId);
+      if (i.status !== 'OPEN' || tickets.some((t) => t.incidentId === incidentId)) return null;
+      i.status = 'IN_PROGRESS';
+      const t = { id: `00000000-0000-4000-9200-${String(++seq).padStart(12, '0')}`, incidentId, equipmentId, status: 'IN_PROGRESS', startedAt: now, completedAt: null, note };
+      tickets.push(t);
+      equipment.find((e) => e.id === equipmentId).status = 'MAINTENANCE';
+      audit.push({ userId, action: 'MAINTENANCE_STARTED', entityType: 'maintenance_ticket', entityId: t.id });
+      return t;
+    },
+    updateTicketNote: async ({ id: tid, note }) => {
+      const t = tickets.find((x) => x.id === tid);
+      if (t.status !== 'IN_PROGRESS') return null;
+      t.note = note;
+      return t;
+    },
+    completeTicket: async ({ id: tid, userId, note, now }) => {
+      const t = tickets.find((x) => x.id === tid);
+      if (t.status !== 'IN_PROGRESS') return null;
+      Object.assign(t, { status: 'DONE', completedAt: now, ...(note !== undefined ? { note } : {}) });
+      incidents.find((i) => i.id === t.incidentId).status = 'RESOLVED';
+      equipment.find((e) => e.id === t.equipmentId).status = 'GOOD';
+      audit.push({ userId, action: 'MAINTENANCE_DONE', entityType: 'maintenance_ticket', entityId: tid });
+      return t;
+    },
+    reportData: async (from, to) => {
+      const inR = (d) => d >= from && d < to;
+      const counts = {};
+      for (const r of requests.filter((x) => inR(x.startAt))) counts[r.status] = (counts[r.status] || 0) + 1;
+      return {
+        byStatus: Object.entries(counts).map(([status, count]) => ({ status, count })),
+        bookings: requests.filter((r) => r.status === 'APPROVED' && inR(r.startAt)).map((r) => ({ startAt: r.startAt, endAt: r.endAt, room: { code: r.room.code, name: r.room.name } })),
+        incidents: incidents.filter((i) => inR(i.createdAt)).map((i) => ({ equipment: withRoom(equipment.find((e) => e.id === i.equipmentId)) })),
+        unavailable: equipment.filter((e) => e.status !== 'GOOD').length,
+        openIncidents: incidents.filter((i) => i.status !== 'RESOLVED').length,
+      };
     },
     listApprovalRules: async () => rules.slice().sort((a, b) => a.priority - b.priority || a.code.localeCompare(b.code)).map(ruleView),
     findApprovalRule: async (rid) => (rules.find((r) => r.id === rid) ? ruleView(rules.find((r) => r.id === rid)) : null),
@@ -409,7 +450,8 @@ function fakeDb() {
   function incidentView(i) {
     const r = requests.find((x) => x.id === i.requestId);
     const e = equipment.find((x) => x.id === i.equipmentId);
-    return { ...i, request: { id: r.id, requestNo: r.requestNo, room: { code: r.room.code } }, equipment: { id: e.id, assetCode: e.assetCode, name: e.name }, reporter: { fullName: users.find((u) => u.id === i.reportedBy).fullName } };
+    const t = tickets.find((x) => x.incidentId === i.id);
+    return { ...i, request: { id: r.id, requestNo: r.requestNo, room: { code: r.room.code } }, equipment: { id: e.id, assetCode: e.assetCode, name: e.name }, reporter: { fullName: users.find((u) => u.id === i.reportedBy).fullName }, ticket: t ? { id: t.id, status: t.status, note: t.note } : null };
   }
 }
 
