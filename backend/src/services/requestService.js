@@ -4,6 +4,7 @@ const { isUuid, validation } = require('../http');
 const { LATEST_END_MINUTES, addWorkdays, minutesOfDay, sameDay } = require('../timeVN');
 const { checkRequestBody } = require('../validators/request');
 const { requestPdf } = require('../pdf');
+const { buildChain } = require('../approvalChain');
 
 // Tầng service: quy tắc nghiệp vụ của phiếu đề xuất sử dụng phòng (FR-07, FR-08, FR-09). Không biết gì về HTTP hay SQL.
 // repo, availability, storage và clock được truyền qua constructor nên kiểm thử được mà không cần cơ sở dữ liệu hay đồng hồ thật.
@@ -12,7 +13,6 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const FILE_EXTENSIONS = ['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg'];
 const MAX_ATTACHMENTS = 5;
 const LEAD_WORKDAYS = 3;
-const BGH_THRESHOLD = 200;
 
 const EQUIPMENT_LABELS = {
   PROJECTOR: 'Máy chiếu',
@@ -72,11 +72,6 @@ const toRequest = (r) => ({
     : null,
 });
 
-/**
- * Chuỗi đơn vị duyệt mặc định: Phòng Đào tạo, thêm Ban Giám hiệu khi từ 200 người, cuối cùng Phòng Quản trị cơ sở vật chất.
- * Tạm cố định trong mã đến khi có bảng quy tắc duyệt (PB-12, PB-16).
- */
-const approvalChain = (participantCount) => ['Phòng Đào tạo', ...(participantCount >= BGH_THRESHOLD ? ['Ban Giám hiệu'] : []), 'Phòng Quản trị cơ sở vật chất'];
 
 function createRequestService({ repo, availability, storage, clock = () => new Date() }) {
   // Phiếu của chính người dùng. Người khác vào phiếu không thuộc mình thì báo không tìm thấy để không lộ phiếu tồn tại.
@@ -197,16 +192,21 @@ function createRequestService({ repo, availability, storage, clock = () => new D
       // BR-08: phòng phải đang AVAILABLE.
       if (room.status !== 'AVAILABLE') throw new ApiError(409, 'ROOM_UNAVAILABLE', `Phòng ${room.code} hiện không khả dụng.`);
       if (r.participantCount > room.capacity) throw new ApiError(422, 'CAPACITY_EXCEEDED', `Số người tham dự vượt sức chứa của phòng ${room.code} (${room.capacity} chỗ).`);
-      // BR-05: từ 200 người cần văn bản của Ban Giám hiệu.
-      if (r.participantCount >= BGH_THRESHOLD && !r.attachments.length) throw new ApiError(422, 'ATTACHMENT_REQUIRED', 'Hoạt động từ 200 người trở lên cần đính kèm văn bản của Ban Giám hiệu.');
+      // FR-12: chuỗi duyệt sinh từ các quy tắc đang bật (BR-03 đến BR-06), đơn vị quản lý phòng luôn là bước cuối.
+      const facility = await repo.findFacilityUnit();
+      if (!facility) throw new ApiError(500, 'INTERNAL_ERROR', 'Chưa cấu hình đơn vị quản lý phòng.');
+      const { matched, orgs } = buildChain(await repo.listApprovalRules(), r, facility);
+      // BR-05: phiếu cần Ban Giám hiệu phê duyệt phải kèm văn bản của Ban Giám hiệu; ngưỡng lấy từ quy tắc nên đổi cùng cấu hình.
+      const bgh = matched.find((x) => x.targetOrg.name === 'Ban Giám hiệu');
+      if (bgh && !r.attachments.length) {
+        throw new ApiError(422, 'ATTACHMENT_REQUIRED', bgh.condition.minParticipants ? `Hoạt động từ ${bgh.condition.minParticipants} người trở lên cần đính kèm văn bản của Ban Giám hiệu.` : 'Hoạt động cần Ban Giám hiệu phê duyệt nên phải đính kèm văn bản của Ban Giám hiệu.');
+      }
       // BR-10 và BR-01: không giao với buổi học ACTIVE hay lượt đặt ACTIVE.
       const conflicts = await availability.conflictDetails(room.id, r.startAt, r.endAt);
       if (conflicts.length) {
         const what = conflicts[0].source === 'CLASS_SCHEDULE' ? 'lớp học' : 'lượt đặt được duyệt';
         throw new ApiError(409, 'ROOM_CONFLICT', `Phòng ${room.code} đã có ${what} trong khung giờ này.`, conflicts);
       }
-      const orgs = await Promise.all(approvalChain(r.participantCount).map((name) => repo.findOrganizationByName(name)));
-      if (orgs.some((o) => !o)) throw new ApiError(500, 'INTERNAL_ERROR', 'Chưa cấu hình đơn vị duyệt.');
       const steps = orgs.map((o, i) => ({ stepNo: i + 1, approverOrgId: o.id, status: i === 0 ? 'PENDING' : 'WAITING' }));
       const submitted = await repo.submitRequest(id, steps, now, { userId: user.id, action: 'REQUEST_SUBMITTED', entityType: 'usage_request', entityId: id, before: { status: 'DRAFT' }, after: { status: 'PENDING' } });
       // null nghĩa là có yêu cầu khác gửi hoặc hủy phiếu này trước.
@@ -234,4 +234,4 @@ function createRequestService({ repo, availability, storage, clock = () => new D
   };
 }
 
-module.exports = { createRequestService, toRequest, approvalChain, reqCode, matchesSignature, MAX_FILE_BYTES };
+module.exports = { createRequestService, toRequest, reqCode, matchesSignature, MAX_FILE_BYTES };
