@@ -6,13 +6,13 @@ Kết quả chạy ngày 27/11/2026 trên nhánh `Khoa` sau khi gộp `staging` 
 
 | Tầng | Số ca | Đạt | Không đạt | Bỏ qua |
 |---|---|---|---|---|
-| Backend: unit, API, tích hợp PostgreSQL thật | 249 | 249 | 0 | 0 |
+| Backend: unit, API, tích hợp PostgreSQL thật | 263 | 263 | 0 | 0 |
 | Giao diện, dữ liệu giả (Vitest) | 53 | 53 | 0 | 0 |
-| Toàn hệ thống trên Chrome (Playwright) | 79 | 74 | 0 | 5 |
+| Toàn hệ thống trên Chrome (Playwright) | 81 | 77 | 0 | 4 |
 | Toàn hệ thống trên dữ liệu giả (Playwright, `E2E_MOCK=1`) | 4 | 4 | 0 | 0 |
 | Lặp lại trên Microsoft Edge (Playwright, `E2E_CHANNEL=msedge`) | 40 | 40 | 0 | 0 |
 
-Năm ca Playwright bỏ qua gồm bốn ca chỉ chạy khi giao diện dùng dữ liệu giả và ca TC-FR12-02 đang để `fixme` vì backend chưa có quy tắc duyệt sau 18:00.
+Bốn ca Playwright bỏ qua là các ca chỉ chạy khi giao diện dùng dữ liệu giả. Ca TC-FR12-02 trước đây để `fixme` đã chạy lại và đạt sau khi có quy tắc duyệt (SCRUM-17).
 
 ## 2. Tổng hợp theo test case
 
@@ -20,13 +20,13 @@ Bộ test case gốc có 73 ca. Bốn ca viết cho trang chủ kiểu cũ (TC-A
 
 | Trạng thái | Số ca |
 |---|---|
-| Pass | 101 |
-| Fail | 1 |
-| Blocked | 7 |
+| Pass | 104 |
+| Fail | 0 |
+| Blocked | 5 |
 | Chưa chạy | 1 |
 | Tổng | 110 |
 
-Ca Fail còn lại là TC-FR12-02: phiếu sau 18:00 vẫn đi Phòng Đào tạo thay vì Trung tâm Hỗ trợ Sinh viên vì chuỗi duyệt còn cố định trong mã (SCRUM-17). Bảy ca Blocked thuộc các chức năng đã có giao diện nhưng máy chủ chưa có API: quy tắc duyệt (SCRUM-21), bảo trì (SCRUM-25), báo cáo (SCRUM-27). Bốn ca thiết bị và lịch phòng (TC-FR04-01, TC-FR04-02, TC-FR11-01, TC-FR11-02) chuyển Pass ngày 01/12/2026. Hai ca bàn giao (TC-FR17-01, TC-FR17-02) chuyển Pass khi có API SCRUM-22. Sáu ca của mã QR, check-in và báo hỏng (TC-FR05-01, TC-FR05-02, TC-FR18-01, TC-FR18-02, TC-FR19-01, TC-FR19-02) chuyển sang Pass sau khi có API ở mục 6. Giao diện của các chức năng này đã đạt khi chạy trên dữ liệu giả. Ca Chưa chạy là TC-NFR05-01, cần năm người ngoài nhóm thử trực tiếp.
+Không còn ca Fail: TC-FR12-02 (phiếu sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên) đạt từ ngày 01/12/2026 khi chuỗi duyệt sinh từ quy tắc. Năm ca Blocked thuộc các chức năng đã có giao diện nhưng máy chủ chưa có API: bảo trì (SCRUM-25), báo cáo (SCRUM-27). Hai ca quy tắc duyệt (TC-FR16-01, TC-FR16-02) chuyển Pass ngày 01/12/2026. Bốn ca thiết bị và lịch phòng (TC-FR04-01, TC-FR04-02, TC-FR11-01, TC-FR11-02) chuyển Pass ngày 01/12/2026. Hai ca bàn giao (TC-FR17-01, TC-FR17-02) chuyển Pass khi có API SCRUM-22. Sáu ca của mã QR, check-in và báo hỏng (TC-FR05-01, TC-FR05-02, TC-FR18-01, TC-FR18-02, TC-FR19-01, TC-FR19-02) chuyển sang Pass sau khi có API ở mục 6. Giao diện của các chức năng này đã đạt khi chạy trên dữ liệu giả. Ca Chưa chạy là TC-NFR05-01, cần năm người ngoài nhóm thử trực tiếp.
 
 ## 3. Đo hiệu năng
 

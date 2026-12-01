@@ -21,9 +21,9 @@ Bàn giao và nhận trả (SCRUM-22), check-in (SCRUM-23) đã có ở máy ch�
 
 Báo hỏng (POST /incidents, GET /incidents) đã có ở máy chủ (SCRUM-24), xem `API_QR_CheckIn_BaoHong.md`. Khi có phiếu bảo trì, GET /incidents điền `ticket: { id, status, note }` thay cho `null`.
 
-## 4. Quy tắc duyệt (SCRUM-17, SCRUM-21)
+## 4. Quy tắc duyệt (đã có)
 
-GET /approval-rules trả `{ items }`, mỗi phần tử `{ id, code, name, priority, condition, targetOrg: { id, name }, active }`. POST /approval-rules và PATCH /approval-rules/{id} nhận `{ code, name, priority, targetOrgId, active, condition }` và trả `{ rule }`. PATCH chỉ có `{ active }` dùng cho nút bật tắt. Trường `condition` ứng với cột `condition_json`, gồm `timeFrom`, `timeTo` dạng HH:mm và `minParticipants`, cần ít nhất một điều kiện.
+Quy tắc duyệt (SCRUM-17, SCRUM-21) đã có ở máy chủ, xem `API_PheDuyet.md` mục 4.
 
 ## 5. Báo cáo thống kê (SCRUM-27)
 

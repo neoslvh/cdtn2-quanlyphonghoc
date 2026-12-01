@@ -17,7 +17,7 @@ Tài liệu này bổ sung cho SRS (FR-10, FR-11, FR-14, FR-21), API Contract m�
 
 ## 2. Quy tắc duyệt
 
-- Chuỗi duyệt sinh khi gửi phiếu: Phòng Đào tạo, thêm Ban Giám hiệu khi từ 200 người, cuối cùng Phòng Quản trị cơ sở vật chất. Tại mỗi thời điểm chỉ một bước ở trạng thái PENDING, các bước sau là WAITING.
+- Chuỗi duyệt sinh khi gửi phiếu từ các quy tắc đang bật trong bảng `approval_rule` (FR-12, SCRUM-17, xem mục 4): đơn vị của các quy tắc khớp theo thứ tự ưu tiên, mỗi đơn vị một bước, cuối cùng luôn là đơn vị quản lý phòng (Phòng Quản trị cơ sở vật chất). Tại mỗi thời điểm chỉ một bước ở trạng thái PENDING, các bước sau là WAITING.
 - Chỉ APPROVER thuộc đơn vị của bước PENDING được quyết định; đơn vị khác trả 403 `FORBIDDEN`. Phiếu không còn PENDING hoặc đã bị xử lý bởi người khác trả 409 `INVALID_STATE`.
 - BR-07 (SCRUM-31): phiếu đã tới giờ bắt đầu mà chưa duyệt xong thì không duyệt hay từ chối được nữa (409 `INVALID_STATE`) và không còn trong GET /approvals. Máy chủ chạy tác vụ mỗi phút chuyển các phiếu này sang `EXPIRED`, hủy các bước còn chờ, gửi thông báo "Yêu cầu sử dụng phòng đã hết hạn" cho người đăng ký và ghi nhật ký `REQUEST_EXPIRED`.
 - Mỗi bước trong `steps` có `decisionReason` (lý do từ chối hoặc ghi chú khi đồng ý) và `decidedAt` (thời điểm quyết định, ISO 8601); bước chưa xử lý có hai giá trị null (SCRUM-32).
@@ -31,4 +31,19 @@ Tài liệu này bổ sung cho SRS (FR-10, FR-11, FR-14, FR-21), API Contract m�
 
 `notification`: `id`, `user_id`, `request_id` (có thể rỗng, ON DELETE SET NULL), `title`, `message`, `read_at`, `created_at`. Chỉ mục theo (`user_id`, `read_at`).
 
-Các giá trị `action` đang dùng: REQUEST_CREATED, REQUEST_UPDATED, REQUEST_SUBMITTED, REQUEST_CANCELLED, REQUEST_STEP_APPROVED, REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_CANCELLED_BY_SCHEDULE, REQUEST_EXPIRED, REQUEST_CHECKED_IN, INCIDENT_REPORTED, REQUEST_HANDED_OVER, REQUEST_RETURNED, EQUIPMENT_CREATED, EQUIPMENT_UPDATED, ROOM_CREATED, ROOM_UPDATED, SCHEDULE_IMPORT_PREVIEWED, SCHEDULE_IMPORT_COMMITTED, SCHEDULE_IMPORT_DISCARDED, CLASS_SESSION_UPDATED, CLASS_SESSION_CANCELLED.
+Các giá trị `action` đang dùng: REQUEST_CREATED, REQUEST_UPDATED, REQUEST_SUBMITTED, REQUEST_CANCELLED, REQUEST_STEP_APPROVED, REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_CANCELLED_BY_SCHEDULE, REQUEST_EXPIRED, REQUEST_CHECKED_IN, INCIDENT_REPORTED, REQUEST_HANDED_OVER, REQUEST_RETURNED, EQUIPMENT_CREATED, EQUIPMENT_UPDATED, APPROVAL_RULE_CREATED, APPROVAL_RULE_UPDATED, ROOM_CREATED, ROOM_UPDATED, SCHEDULE_IMPORT_PREVIEWED, SCHEDULE_IMPORT_COMMITTED, SCHEDULE_IMPORT_DISCARDED, CLASS_SESSION_UPDATED, CLASS_SESSION_CANCELLED.
+
+## 4. Quy tắc duyệt (SCRUM-17, SCRUM-21)
+
+| Phương thức | Đường dẫn | Quyền | Mô tả |
+|---|---|---|---|
+| GET | /approval-rules | ADMIN | `{ items }` xếp theo ưu tiên tăng dần, mỗi phần tử `{ id, code, name, priority, condition, targetOrg: { id, name }, active }` |
+| POST | /approval-rules | ADMIN | Nhận `{ code, name, priority, targetOrgId, active, condition }`, trả 201 `{ rule }` |
+| PATCH | /approval-rules/:id | ADMIN | Gửi trường nào sửa trường đó, ví dụ chỉ `{ active }` để bật tắt; trả `{ rule }` |
+
+Bảng `approval_rule` theo ERD v4.1 (migration `20261201010000_quy_tac_duyet`), `condition` lưu ở cột `condition_json` gồm `timeFrom`, `timeTo` dạng HH:mm và `minParticipants`, cần ít nhất một điều kiện. Migration và seed tạo đơn vị Trung tâm Hỗ trợ Sinh viên (BR-04) và ba quy tắc mặc định: `PDT_HANH_CHINH` 07:00 đến 18:00 Phòng Đào tạo (ưu tiên 10), `TTHTSV_BUOI_TOI` 18:00 đến 21:30 Trung tâm Hỗ trợ Sinh viên (20), `BGH_TU_200` từ 200 người Ban Giám hiệu (30).
+
+Một quy tắc khớp khi phiếu thỏa mọi điều kiện có trong quy tắc. Khung giờ xét theo giờ kết thúc của hoạt động, nằm trong khoảng (timeFrom, timeTo]: hoạt động kết thúc đúng 18:00 thuộc giờ hành chính, hoạt động có phần sau 18:00 (ví dụ 17:00 đến 19:00) thuộc khung buổi tối nên do Trung tâm Hỗ trợ Sinh viên xác nhận thay Phòng Đào tạo. Phiếu cần Ban Giám hiệu phê duyệt phải kèm văn bản (BR-05), ngưỡng trong thông báo lấy từ quy tắc nên đổi cùng cấu hình.
+
+Kiểm tra dữ liệu: mã gồm chữ in hoa, số, dấu gạch dưới, 2 đến 50 ký tự, không trùng (kể cả hai người thêm cùng lúc); tên tối đa 150 ký tự; ưu tiên là số nguyên 1 đến 1000 (CHECK ở cơ sở dữ liệu); đơn vị xử lý phải là đơn vị duyệt hoặc quản lý phòng đang hoạt động; giờ bắt đầu trước giờ kết thúc. Sai trả 400 kèm `details` theo từng ô. Phiếu gửi sau khi lưu áp dụng quy tắc mới, phiếu đã gửi giữ nguyên chuỗi duyệt đã sinh. Nhật ký ghi `APPROVAL_RULE_CREATED`, `APPROVAL_RULE_UPDATED` kèm giá trị trước và sau.
+
