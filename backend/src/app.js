@@ -6,6 +6,7 @@ const { createGuards } = require('./guards');
 const { approvalRoutes } = require('./routes/approvals');
 const { auditRoutes } = require('./routes/audit');
 const { availabilityRoutes } = require('./routes/availability');
+const { equipmentRoutes } = require('./routes/equipment');
 const { facilityRoutes } = require('./routes/facility');
 const { notificationRoutes } = require('./routes/notifications');
 const { requestRoutes } = require('./routes/requests');
@@ -15,6 +16,7 @@ const { createDiskStorage } = require('./storage');
 const { createApprovalService } = require('./services/approvalService');
 const { createAuditService } = require('./services/auditService');
 const { createAvailabilityService } = require('./services/availabilityService');
+const { createEquipmentService } = require('./services/equipmentService');
 const { createFacilityService } = require('./services/facilityService');
 const { createNotificationService } = require('./services/notificationService');
 const { createRequestService } = require('./services/requestService');
@@ -47,6 +49,7 @@ function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcrypt
   app.use('/api', notificationRoutes({ service: createNotificationService(db), guards }));
   app.use('/api', auditRoutes({ service: createAuditService(db), guards }));
   app.use('/api', roomRoutes({ service: createRoomService(db), guards }));
+  app.use('/api', equipmentRoutes({ service: createEquipmentService({ repo: db }), guards }));
   app.use('/api', facilityRoutes({ service: createFacilityService({ repo: db, storage, clock }), guards }));
 
   // API không tồn tại luôn trả JSON, không được rơi vào fallback React khi deploy chung một service.

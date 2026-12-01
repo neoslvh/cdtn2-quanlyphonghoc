@@ -17,6 +17,7 @@ const toRoom = (r) => ({
   capacity: r.capacity,
   status: r.status,
   equipment: r.equipment || {},
+  unavailableEquipment: r.unavailableEquipment || 0,
 });
 
 // Mã tòa là phần đầu của mã phòng, ví dụ A.10.01 thuộc tòa A.

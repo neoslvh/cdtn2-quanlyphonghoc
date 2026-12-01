@@ -1,6 +1,7 @@
 const { createApprovalRepo } = require('./approvalRepo');
 const { createAuditRepo } = require('./auditRepo');
 const { createAvailabilityRepo } = require('./availabilityRepo');
+const { createEquipmentRepo } = require('./equipmentRepo');
 const { createFacilityRepo } = require('./facilityRepo');
 const { createRequestRepo } = require('./requestRepo');
 const { createRoomRepo } = require('./roomRepo');
@@ -19,6 +20,7 @@ function createDb(prisma) {
     ...createApprovalRepo(prisma),
     ...createAuditRepo(prisma),
     ...createFacilityRepo(prisma),
+    ...createEquipmentRepo(prisma),
   };
 }
 
