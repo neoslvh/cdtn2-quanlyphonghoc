@@ -1,6 +1,6 @@
-# API mã QR, check-in, báo hỏng và bàn giao
+# API thiết bị, lịch phòng, mã QR, check-in, báo hỏng và bàn giao
 
-Tài liệu mô tả các API của FR-05 (SCRUM-10), FR-18 (SCRUM-23), FR-19 (SCRUM-24) và FR-17 (SCRUM-22). Đường dẫn đặt dưới `/api`, lỗi theo mẫu chung `{ error: { code, message, details } }` của API Contract mục 1.1. Dữ liệu lưu ở hai bảng `checkin` và `incident_report` theo ERD v4.1 (migration `20261129000000_checkin_bao_hong`); bảng `incident_report` có thêm cột `image_name` giữ tên gốc của ảnh để hiển thị.
+Tài liệu mô tả các API của FR-05 (SCRUM-10), FR-18 (SCRUM-23), FR-19 (SCRUM-24) FR-17 (SCRUM-22), FR-04 (SCRUM-9) và FR-11 (SCRUM-16). Đường dẫn đặt dưới `/api`, lỗi theo mẫu chung `{ error: { code, message, details } }` của API Contract mục 1.1. Dữ liệu lưu ở hai bảng `checkin` và `incident_report` theo ERD v4.1 (migration `20261129000000_checkin_bao_hong`); bảng `incident_report` có thêm cột `image_name` giữ tên gốc của ảnh để hiển thị.
 
 ## 1. Mã QR của phòng và thiết bị (SCRUM-10)
 
@@ -57,3 +57,26 @@ Bàn giao chỉ cho phiếu `APPROVED`, chưa bàn giao và chưa quá giờ k�
 Dữ liệu lưu ở bảng `usage_handover` theo ERD v4.1 (migration `20261129010000_ban_giao`), thêm `return_note` và hai cột JSONB `handover_items`, `return_items` là danh sách thiết bị của phòng kèm tình trạng tại thời điểm bàn giao và nhận trả. Mỗi phiếu một biên bản nhờ unique `request_id`; nhận trả là cập nhật có điều kiện `returned_at IS NULL`, nên hai lần bấm cùng lúc chỉ một lần thành công. CHECK bảo đảm người và thời điểm nhận trả đi cùng nhau, thời điểm nhận trả không trước thời điểm bàn giao. Nhật ký ghi `REQUEST_HANDED_OVER` và `REQUEST_RETURNED`.
 
 Đối tượng `request` có thêm `handover` là `null` hoặc `{ handedOverAt, handedOverBy, conditionNote, items, returnedAt, returnedBy, returnNote, returnItems }`, trong đó `handedOverBy`, `returnedBy` là họ tên, `items`, `returnItems` là danh sách `{ assetCode, name, equipmentType, status }`. Trang chi tiết phiếu hiện lại biên bản ở mục Sử dụng phòng.
+
+## 5. Quản lý thiết bị (SCRUM-9)
+
+| Phương thức | Đường dẫn | Quyền | Mô tả |
+|---|---|---|---|
+| GET | /equipment | FACILITY_STAFF, ADMIN | Lọc `roomId`, `equipmentType`, `status`, `q` (mã tài sản hoặc tên), phân trang `page`, `pageSize`; sắp theo mã tài sản |
+| POST | /equipment | FACILITY_STAFF, ADMIN | Nhận `{ assetCode, name, equipmentType, status, roomId \| null }`, trả 201 `{ equipment }`; mã QR do cơ sở dữ liệu sinh |
+| GET | /equipment/{id} | FACILITY_STAFF, ADMIN | `{ equipment }` |
+| PATCH | /equipment/{id} | FACILITY_STAFF, ADMIN | Nhận đủ các trường như POST, trả `{ equipment }` |
+
+`equipmentType` nhận `PROJECTOR`, `MICROPHONE`, `AUDIO`, `AIR_CONDITIONER` (có CHECK ở cơ sở dữ liệu, migration `20261201000000_thiet_bi`); `status` nhận `GOOD`, `BROKEN`, `MAINTENANCE`. `roomId` để trống nghĩa là thiết bị ở kho. Mã tài sản tối đa 50 ký tự, tên tối đa 150 ký tự; dữ liệu sai trả 400 kèm `details` theo từng ô. Mã tài sản trùng (không phân biệt hoa thường, kể cả khi hai người thêm cùng lúc) trả 400 với `field = 'assetCode'` và thông báo "Mã tài sản đã tồn tại.". Nhật ký ghi `EQUIPMENT_CREATED` và `EQUIPMENT_UPDATED` kèm giá trị trước, sau.
+
+Chỉ thiết bị `GOOD` được tính là khả dụng khi tra cứu phòng và lập phiếu (BR-08). Đối tượng phòng trả thêm `unavailableEquipment` là số thiết bị đang Hỏng hoặc Đang bảo trì, trang Quản lý phòng hiện cảnh báo khi số này lớn hơn 0.
+
+## 6. Lịch của phòng (SCRUM-16)
+
+GET /rooms/{id}/bookings, mọi vai trò đã đăng nhập, nhận `from`, `to` (ISO 8601 có múi giờ, khoảng không quá 31 ngày) và trả `{ room: { id, code, name }, items }`, sắp theo giờ bắt đầu. Mỗi phần tử là một trong hai loại:
+
+- `type: 'BOOKING'`: lượt đặt đã duyệt, gồm `requestId`, `requestCode`, `startAt`, `endAt`, `purpose`, `organizationName`, `requesterName` (là `null` khi người gọi là người đăng ký, để không lộ tên người đề xuất của phiếu khác) và `usage` là tình trạng sử dụng: `APPROVED`, `CHECKED_IN`, `HANDED_OVER`, `RETURNED`.
+- `type: 'CLASS'`: buổi học chính khóa đang hiệu lực, gồm `sessionId`, `startAt`, `endAt`, `courseCode`, `courseName`, `classCode`.
+
+Phiếu đang chờ duyệt chưa giữ phòng nên không có trong lịch. Thiếu hoặc sai `from`, `to`, hay khoảng quá 31 ngày trả 400; phòng không có trả 404. Giao diện xem theo ngày hoặc theo tuần (thứ hai đến chủ nhật).
+
