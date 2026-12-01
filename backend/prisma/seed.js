@@ -57,6 +57,7 @@ const accounts = [
   { fullName: 'Quản trị hệ thống', email: 'admin@qlphong.local', role: 'ADMIN', org: 'Phòng Quản trị cơ sở vật chất' },
   { fullName: 'Nhân viên cơ sở vật chất', email: 'csvc@qlphong.local', role: 'FACILITY_STAFF', org: 'Phòng Quản trị cơ sở vật chất' },
   { fullName: 'Cán bộ Phòng Đào tạo', email: 'daotao@qlphong.local', role: 'APPROVER', org: 'Phòng Đào tạo' },
+  { fullName: 'Cán bộ Trung tâm Hỗ trợ Sinh viên', email: 'tthtsv@qlphong.local', role: 'APPROVER', org: 'Trung tâm Hỗ trợ Sinh viên' },
   { fullName: 'Người đăng ký mẫu', email: 'sv01@qlphong.local', role: 'REQUESTER', org: 'Khoa Công nghệ thông tin' },
 ];
 
