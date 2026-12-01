@@ -1,0 +1,127 @@
+const request = require('supertest');
+const { createApp } = require('../../src/app');
+const { createFacilityService } = require('../../src/services/facilityService');
+const { fromVN } = require('../../src/timeVN');
+const { fakeDb, login, addRoom, addEquipment, fakeStorage } = require('../helpers');
+
+// Các điểm chỉnh luồng đợt B: cảnh báo phiếu tranh phòng (điểm 1), nhắc nhận trả (điểm 4),
+// báo phiếu sắp dùng khi phòng hoặc thiết bị đổi tình trạng (điểm 5).
+const CNTT = '00000000-0000-4000-9000-0000000000a1';
+
+function setup() {
+  const db = fakeDb();
+  const room = addRoom(db, { code: 'A.10.01' });
+  const pj = addEquipment(db, room, { assetCode: 'PJ-1', name: 'Máy chiếu 1' });
+  const clock = { now: fromVN(2026, 11, 2, 8) };
+  const app = createApp({ db, storage: fakeStorage(), clock: () => clock.now });
+  return { db, app, room, pj, clock, requester: login(db, 'REQUESTER'), other: login(db, 'REQUESTER'), staff: login(db, 'FACILITY_STAFF'), admin: login(db, 'ADMIN') };
+}
+async function created(ctx, who, h1, h2, day = 9) {
+  const body = { organizationId: CNTT, roomId: ctx.room.id, purpose: 'Thử', startAt: fromVN(2026, 11, day, h1).toISOString(), endAt: fromVN(2026, 11, day, h2).toISOString(), participantCount: 30 };
+  return (await request(ctx.app).post('/api/requests').set(who.auth).send(body)).body.request.id;
+}
+const inbox = (ctx, who) => ctx.db.notifications.filter((n) => n.userId === who.user.id);
+
+describe('điểm 1: phiếu chờ duyệt tranh cùng phòng, cùng giờ', () => {
+  test('gửi phiếu thứ hai giao giờ thì phản hồi có competing; chi tiết phiếu đầu cũng thấy phiếu thứ hai; không chặn gửi', async () => {
+    const ctx = setup();
+    const a = await created(ctx, ctx.requester, 8, 10);
+    await request(ctx.app).post(`/api/requests/${a}/submit`).set(ctx.requester.auth);
+    const b = await created(ctx, ctx.other, 9, 11);
+    const sent = await request(ctx.app).post(`/api/requests/${b}/submit`).set(ctx.other.auth);
+    expect(sent.status).toBe(200);
+    expect(sent.body.request.competing.map((c) => c.id)).toEqual([a]);
+    expect((await request(ctx.app).get(`/api/requests/${a}`).set(ctx.requester.auth)).body.request.competing.map((c) => c.id)).toEqual([b]);
+    const c = await created(ctx, ctx.other, 13, 15);
+    expect((await request(ctx.app).post(`/api/requests/${c}/submit`).set(ctx.other.auth)).body.request.competing).toEqual([]);
+  });
+});
+
+describe('điểm 4: nhắc phòng quá giờ chưa nhận trả', () => {
+  test('quá giờ kết thúc 15 phút mà chưa nhận trả thì nhắc nhân viên cơ sở vật chất một lần', async () => {
+    const ctx = setup();
+    const id = await created(ctx, ctx.requester, 8, 10);
+    ctx.db.requests.find((r) => r.id === id).status = 'APPROVED';
+    ctx.clock.now = fromVN(2026, 11, 9, 7, 30);
+    expect((await request(ctx.app).post(`/api/requests/${id}/handover`).set(ctx.staff.auth).send({})).status).toBe(200);
+    const facility = createFacilityService({ repo: ctx.db, storage: null, clock: () => ctx.clock.now });
+    ctx.clock.now = fromVN(2026, 11, 9, 10, 10);
+    expect(await facility.notifyOverdueReturns()).toBe(0);
+    ctx.clock.now = fromVN(2026, 11, 9, 10, 20);
+    expect(await facility.notifyOverdueReturns()).toBe(1);
+    expect(inbox(ctx, ctx.staff).map((n) => n.title)).toEqual(['Phòng chưa được nhận trả']);
+    expect(await facility.notifyOverdueReturns()).toBe(0);
+  });
+
+  test('phòng đã nhận trả hoặc chưa bàn giao thì không nhắc', async () => {
+    const ctx = setup();
+    const returned = await created(ctx, ctx.requester, 8, 10);
+    const never = await created(ctx, ctx.other, 13, 15);
+    for (const id of [returned, never]) ctx.db.requests.find((r) => r.id === id).status = 'APPROVED';
+    ctx.clock.now = fromVN(2026, 11, 9, 7, 30);
+    await request(ctx.app).post(`/api/requests/${returned}/handover`).set(ctx.staff.auth).send({});
+    ctx.clock.now = fromVN(2026, 11, 9, 9, 50);
+    expect((await request(ctx.app).post(`/api/requests/${returned}/return`).set(ctx.staff.auth).send({})).status).toBe(200);
+    ctx.clock.now = fromVN(2026, 11, 9, 20);
+    const facility = createFacilityService({ repo: ctx.db, storage: null, clock: () => ctx.clock.now });
+    expect(await facility.notifyOverdueReturns()).toBe(0);
+    expect(inbox(ctx, ctx.staff)).toEqual([]);
+  });
+});
+
+describe('điểm 5: báo phiếu đã duyệt sắp dùng khi phòng hoặc thiết bị đổi tình trạng', () => {
+  test('thiết bị từ Tốt sang Hỏng thì người đăng ký của phiếu sắp dùng nhận thông báo; phiếu đã qua không nhận', async () => {
+    const ctx = setup();
+    const soon = await created(ctx, ctx.requester, 8, 10, 9);
+    const past = await created(ctx, ctx.other, 8, 10, 1);
+    for (const id of [soon, past]) ctx.db.requests.find((r) => r.id === id).status = 'APPROVED';
+    const body = { assetCode: 'PJ-1', name: 'Máy chiếu 1', equipmentType: 'PROJECTOR', status: 'BROKEN', roomId: ctx.room.id };
+    expect((await request(ctx.app).patch(`/api/equipment/${ctx.pj.id}`).set(ctx.admin.auth).send(body)).status).toBe(200);
+    expect(inbox(ctx, ctx.requester).map((n) => [n.requestId, n.title])).toEqual([[soon, 'Phòng sắp sử dụng có thay đổi']]);
+    expect(inbox(ctx, ctx.other)).toEqual([]);
+  });
+});
+
+describe('điểm 5: phòng đổi tình trạng và báo hỏng trong lúc dùng phòng', () => {
+  const approve = (ctx, ...ids) => ids.forEach((id) => { ctx.db.requests.find((r) => r.id === id).status = 'APPROVED'; });
+  const roomBody = (status) => ({ code: 'A.10.01', name: 'Phòng 1', campus: 'Cơ sở 1', roomType: 'CLASSROOM', capacity: 80, status });
+
+  test('phòng Sẵn sàng sang Bảo trì thì báo phiếu sắp dùng; đổi tiếp Bảo trì sang Ngừng sử dụng thì không báo lại', async () => {
+    const ctx = setup();
+    const soon = await created(ctx, ctx.requester, 8, 10);
+    const pending = await created(ctx, ctx.other, 13, 15);
+    approve(ctx, soon);
+    ctx.db.requests.find((r) => r.id === pending).status = 'PENDING';
+    const patch = (status) => request(ctx.app).patch(`/api/rooms/${ctx.room.id}`).set(ctx.staff.auth).send(roomBody(status));
+    expect((await patch('MAINTENANCE')).status).toBe(200);
+    const got = inbox(ctx, ctx.requester);
+    expect(got.map((n) => n.requestId)).toEqual([soon]);
+    expect(got[0].message).toMatch(/^Phòng A\.10\.01 chuyển sang bảo trì\. Yêu cầu REQ-\d{3} lúc .+ có thể bị ảnh hưởng/);
+    expect(inbox(ctx, ctx.other)).toEqual([]);
+    expect((await patch('UNAVAILABLE')).status).toBe(200);
+    expect(inbox(ctx, ctx.requester)).toHaveLength(1);
+  });
+
+  test('báo hỏng trong lúc dùng phòng: phiếu sau đó cùng phòng nhận thông báo, phiếu đang dùng của người báo thì không', async () => {
+    const ctx = setup();
+    const now = await created(ctx, ctx.requester, 8, 10, 9);
+    const later = await created(ctx, ctx.other, 8, 10, 16);
+    approve(ctx, now, later);
+    ctx.clock.now = fromVN(2026, 11, 9, 8, 30);
+    const res = await request(ctx.app).post('/api/incidents').set(ctx.requester.auth).field('requestId', now).field('equipmentId', ctx.pj.id).field('description', 'Không lên hình');
+    expect(res.status).toBe(201);
+    expect(inbox(ctx, ctx.requester)).toEqual([]);
+    expect(inbox(ctx, ctx.other).map((n) => [n.requestId, n.title])).toEqual([[later, 'Phòng sắp sử dụng có thay đổi']]);
+  });
+
+  test('gửi thông báo lỗi thì thao tác chính vẫn thành công', async () => {
+    const ctx = setup();
+    approve(ctx, await created(ctx, ctx.requester, 8, 10));
+    ctx.db.notifyUpcomingInRoom = async () => { throw new Error('mất kết nối'); };
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(ctx.app).patch(`/api/rooms/${ctx.room.id}`).set(ctx.staff.auth).send(roomBody('MAINTENANCE'));
+    expect([res.status, res.body.room.status]).toEqual([200, 'MAINTENANCE']);
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});

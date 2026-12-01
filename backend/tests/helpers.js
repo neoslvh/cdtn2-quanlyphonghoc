@@ -238,6 +238,22 @@ function fakeDb() {
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
+    listCompetingRequests: async ({ id: rid, roomId, startAt, endAt }) =>
+      requests.filter((r) => r.id !== rid && r.room.id === roomId && r.status === 'PENDING' && overlaps(r, startAt, endAt)).sort((a, b) => a.submittedAt - b.submittedAt),
+    notifyUpcomingInRoom: async ({ roomId, now, excludeId, title, message }) => {
+      const rows = requests.filter((r) => r.room.id === roomId && r.status === 'APPROVED' && r.startAt > now && r.id !== excludeId);
+      for (const r of rows) notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: r.requesterId, requestId: r.id, title, message: message(r), readAt: null, createdAt: new Date() });
+      return rows.length;
+    },
+    notifyOverdueReturns: async ({ now, cutoff, title, message }) => {
+      const rows = requests.filter((r) => r.handover && !r.handover.returnedAt && !r.handover.overdueNotifiedAt && r.endAt <= cutoff);
+      const staff = users.filter((u) => u.role === 'FACILITY_STAFF' && u.status === 'ACTIVE');
+      for (const r of rows) {
+        r.handover.overdueNotifiedAt = now;
+        for (const s of staff) notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: s.id, requestId: r.id, title, message: message({ requestNo: r.requestNo, endAt: r.endAt, roomCode: r.room.code }), readAt: null, createdAt: new Date() });
+      }
+      return rows;
+    },
     listHandledApprovals: async ({ orgId, page, pageSize }) => {
       const all = requests.filter((r) => (r.steps || []).some((s) => s.approverOrgId === orgId && ['APPROVED', 'REJECTED'].includes(s.status))).reverse();
       return { items: all.slice((page - 1) * pageSize, page * pageSize), total: all.length };

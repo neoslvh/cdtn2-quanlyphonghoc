@@ -2,7 +2,7 @@
 const { PrismaClient } = require('@prisma/client');
 const { createDb } = require('../../src/repositories');
 const { createAvailabilityService } = require('../../src/services/availabilityService');
-const { createFacilityService } = require('../../src/services/facilityService');
+const { createFacilityService, notifyUpcoming } = require('../../src/services/facilityService');
 const { createRequestService } = require('../../src/services/requestService');
 const { fromVN } = require('../../src/timeVN');
 
@@ -27,6 +27,7 @@ maybe('bàn giao và nhận trả trên PostgreSQL thật', () => {
   afterAll(async () => {
     const ids = (await prisma.usageRequest.findMany({ where: { purpose: tag }, select: { id: true } })).map((r) => r.id);
     await prisma.auditLog.deleteMany({ where: { entityId: { in: ids } } });
+    await prisma.notification.deleteMany({ where: { requestId: { in: ids } } });
     await prisma.usageRequest.deleteMany({ where: { id: { in: ids } } });
     await prisma.$disconnect();
   });
@@ -66,5 +67,41 @@ maybe('bàn giao và nhận trả trên PostgreSQL thật', () => {
     await facility.handover(staff, id, {});
     await expect(prisma.usageHandover.update({ where: { requestId: id }, data: { returnedAt: new Date() } })).rejects.toThrow();
     await expect(prisma.usageHandover.update({ where: { requestId: id }, data: { returnedAt: fromVN(2034, 3, 1, 7), returnedBy: staff.id } })).rejects.toThrow();
+  });
+
+  test('quá giờ kết thúc 15 phút chưa nhận trả: nhắc mọi nhân viên cơ sở vật chất đang hoạt động đúng một lần, kể cả gọi đồng thời', async () => {
+    const id = await approved();
+    clock.now = fromVN(2034, 3, 1, 7, 30);
+    await facility.handover(staff, id, {});
+    clock.now = fromVN(2034, 3, 1, 10, 10);
+    await facility.notifyOverdueReturns();
+    expect((await prisma.usageHandover.findUnique({ where: { requestId: id } })).overdueNotifiedAt).toBeNull();
+    clock.now = fromVN(2034, 3, 1, 10, 16);
+    await Promise.all([facility.notifyOverdueReturns(), facility.notifyOverdueReturns()]);
+    expect((await prisma.usageHandover.findUnique({ where: { requestId: id } })).overdueNotifiedAt).toEqual(clock.now);
+    const staffCount = await prisma.user.count({ where: { role: 'FACILITY_STAFF', status: 'ACTIVE' } });
+    const sent = await prisma.notification.findMany({ where: { requestId: id, title: 'Phòng chưa được nhận trả' } });
+    expect(sent).toHaveLength(staffCount);
+    expect(sent.some((n) => n.userId === staff.id)).toBe(true);
+    await facility.notifyOverdueReturns();
+    expect(await prisma.notification.count({ where: { requestId: id, title: 'Phòng chưa được nhận trả' } })).toBe(staffCount);
+  });
+
+  test('phiếu chờ duyệt cùng phòng giao giờ hiện trong competing; báo phiếu đã duyệt sắp dùng khi phòng đổi tình trạng', async () => {
+    const mk = async (h1, h2, status) => {
+      const r = await requests.create(requester, { organizationId: requester.organization.id, roomId: room.id, purpose: tag, startAt: fromVN(2034, 4, 3, h1).toISOString(), endAt: fromVN(2034, 4, 3, h2).toISOString(), participantCount: 20 });
+      await prisma.usageRequest.update({ where: { id: r.id }, data: { status, submittedAt: new Date() } });
+      return r.id;
+    };
+    const a = await mk(8, 10, 'PENDING');
+    const b = await mk(9, 11, 'PENDING');
+    await mk(10, 12, 'APPROVED');
+    expect((await requests.get(requester, a)).competing.map((c) => c.id)).toEqual([b]);
+    const upcoming = await prisma.usageRequest.findMany({ where: { roomId: room.id, status: 'APPROVED', startAt: { gt: fromVN(2034, 4, 1, 0) } }, select: { id: true } });
+    const n = await notifyUpcoming(db, { roomId: room.id, now: fromVN(2034, 4, 1, 0), what: 'Phòng D.02.01 chuyển sang bảo trì.' });
+    expect(n).toBe(upcoming.length);
+    const mine = await prisma.notification.findMany({ where: { requestId: { in: upcoming.map((x) => x.id) }, title: 'Phòng sắp sử dụng có thay đổi' } });
+    expect(mine.length).toBeGreaterThanOrEqual(1);
+    expect(mine[0].message).toMatch(/^Phòng D\.02\.01 chuyển sang bảo trì\. Yêu cầu REQ-/);
   });
 });
