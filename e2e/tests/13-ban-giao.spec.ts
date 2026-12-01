@@ -29,6 +29,8 @@ test.describe('E2E-16 bàn giao và nhận trả', () => {
     await expect(row).toContainText('Đang sử dụng từ');
 
     await row.getByRole('button', { name: 'Nhận trả' }).click();
+    // Người đăng ký chưa check-in: vẫn nhận trả được nhưng có cảnh báo (thứ tự sử dụng phòng).
+    await expect(page.locator('.ant-modal')).toContainText('Người đăng ký chưa check-in');
     await page.locator('.ant-modal').getByLabel('Tình trạng phòng và thiết bị sau sử dụng').fill('Trả đủ, máy chiếu tốt');
     await page.locator('.ant-modal').getByRole('button', { name: 'Xác nhận nhận trả' }).click();
     await expect(page.getByText(`Đã nhận trả ${r.code}`)).toBeVisible();

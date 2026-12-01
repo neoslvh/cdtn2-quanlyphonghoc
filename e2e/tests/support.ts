@@ -115,6 +115,24 @@ export async function approveAll(request: APIRequestContext, id: string, facilit
   }
 }
 
+/** Mã token in dưới hình QR của phòng (dòng chữ thứ hai trong ảnh SVG). */
+export async function roomQrToken(request: APIRequestContext, roomId: string) {
+  const svg = await (await request.get(`/api/rooms/${roomId}/qr`, { headers: bearer(await apiToken(request, ACCOUNTS.facility.email)) })).text();
+  return /<text[^>]*>[^<]*<\/text><text[^>]*>([^<]+)<\/text>/.exec(svg)![1];
+}
+
+/**
+ * Đưa phiếu đã duyệt vào trạng thái đang dùng phòng theo đúng thứ tự: nhân viên cơ sở vật chất mẫu bàn giao, người đăng ký
+ * mẫu check-in bằng mã QR của phòng. Phiếu phải đang trong khung giờ check-in (dời giờ bằng E2E_PSQL trước khi gọi).
+ */
+export async function handOverAndCheckin(request: APIRequestContext, id: string, roomId: string) {
+  const handed = await request.post(`/api/requests/${id}/handover`, { headers: bearer(await apiToken(request, ACCOUNTS.facility.email)), data: {} });
+  if (handed.status() !== 200) throw new Error(`Bàn giao thất bại: ${handed.status()} ${await handed.text()}`);
+  const qrToken = await roomQrToken(request, roomId);
+  const checked = await request.post(`/api/requests/${id}/checkin`, { headers: bearer(await apiToken(request, ACCOUNTS.requester.email)), data: { qrToken } });
+  if (checked.status() !== 200) throw new Error(`Check-in thất bại: ${checked.status()} ${await checked.text()}`);
+}
+
 /** Hủy các phiếu thử (nháp, đang duyệt, đã duyệt mà chưa tới giờ để trả phòng) và khóa các tài khoản thử đã tạo. */
 export async function cleanupCreated(request: APIRequestContext, extraUsers: string[] = []) {
   const requester = bearer(await apiToken(request, ACCOUNTS.requester.email));

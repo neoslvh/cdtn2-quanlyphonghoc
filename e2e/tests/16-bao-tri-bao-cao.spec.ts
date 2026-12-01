@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process';
 import { APIRequestContext, expect, test } from '@playwright/test';
-import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createApprover, createRequest, loginAs, runTag } from './support';
+import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createApprover, createRequest, handOverAndCheckin, loginAs, runTag } from './support';
 
 // E2E-19: bảo trì (SCRUM-25, TC-FR20-01, TC-FR20-03) và báo cáo thống kê (SCRUM-27, TC-FR22-01 đến TC-FR22-03).
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -22,10 +22,13 @@ test.describe('E2E-19 bảo trì và báo cáo', () => {
     const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
     const r = await createRequest(request, { purpose: `Bảo trì ${runTag()}`, daysAhead: 150 + Math.floor(Math.random() * 1200), hour: 8, room: ROOM });
     await approveAll(request, r.id, facility);
-    const eq = (await roomOf(request, ROOM)).equipmentItems.find((e: { equipmentType: string }) => e.equipmentType === 'AIR_CONDITIONER');
+    const room = await roomOf(request, ROOM);
+    const eq = room.equipmentItems.find((e: { equipmentType: string }) => e.equipmentType === 'AIR_CONDITIONER');
     const window = "start_at = now() + interval '5 minutes', end_at = now() + interval '65 minutes'";
     sql(`UPDATE usage_request SET ${window} WHERE id = '${r.id}'; UPDATE room_booking SET ${window} WHERE request_id = '${r.id}'; UPDATE equipment SET status = 'GOOD' WHERE id = '${eq.id}';`);
     try {
+      // Báo hỏng được sau khi đã bàn giao và check-in (thứ tự sử dụng phòng).
+      await handOverAndCheckin(request, r.id, room.id);
       const desc = `Máy lạnh chảy nước ${runTag()}`;
       const sent = await request.post('/api/incidents', { headers: auth(await apiToken(request, ACCOUNTS.requester.email)), multipart: { requestId: r.id, equipmentId: eq.id, description: desc } });
       expect(sent.status()).toBe(201);
@@ -54,6 +57,7 @@ test.describe('E2E-19 bảo trì và báo cáo', () => {
       const panel = page.locator('.panel').filter({ hasText: 'Thiết bị bị báo hỏng trong khoảng' });
       await expect(panel).toContainText(eq.assetCode);
     } finally {
+      await request.post(`/api/requests/${r.id}/return`, { headers: auth(await apiToken(request, ACCOUNTS.facility.email)), data: {} });
       const back = `start_at = '${r.startAt}', end_at = '${r.endAt}'`;
       sql(`UPDATE room_booking SET ${back} WHERE request_id = '${r.id}'; UPDATE usage_request SET ${back} WHERE id = '${r.id}'; UPDATE equipment SET status = 'GOOD' WHERE id = '${eq.id}';`);
     }

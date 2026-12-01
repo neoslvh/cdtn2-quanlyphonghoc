@@ -11,12 +11,13 @@ function mondayAhead(): Date {
   return d;
 }
 
-// Phòng C.03.02 còn các buổi đã hủy của những lần chạy trước, nên lật trang của bảng buổi học đến khi thấy lớp cần tìm.
-async function showRow(page: Page, text: string) {
-  const table = page.locator('.ant-table-tbody').last();
+// Phòng C.03.02 còn các buổi đã hủy của những lần chạy trước, nên lật trang của bảng buổi học đến khi thấy một dòng chứa đủ
+// mọi chuỗi cần tìm. Phải tìm theo dòng: các lần chạy trước trong cùng ngày có buổi học trùng ngày giờ với lớp đang thử.
+async function showRow(page: Page, ...texts: string[]) {
+  const row = texts.reduce((l, t) => l.filter({ hasText: t }), page.locator('.ant-table-tbody').last().locator('tr.ant-table-row'));
   const next = page.locator('.ant-pagination-next').last();
   await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
-  for (let i = 0; i < 30 && !(await table.innerText()).includes(text); i++) {
+  for (let i = 0; i < 30 && !(await row.count()); i++) {
     if (!(await next.count()) || (await next.getAttribute('aria-disabled')) === 'true') break;
     await next.click();
     await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
@@ -112,24 +113,37 @@ test.describe.serial('E2E-06 nhập thời khóa biểu (PB-23)', () => {
     await expect(page.getByText(new RegExp(`Lớp E2E${tag} \\(${klass}\\) trong thời khóa biểu`))).toBeVisible();
   });
 
-  test('sửa buổi học sang giờ trống thành công, hủy buổi học thì phòng trống lại giờ đó', async ({ page, request }) => {
+  test('hủy buổi học: buổi rời danh sách đang hiệu lực, trạng thái Đã hủy, phòng trống lại giờ đó', async ({ page, request }) => {
     await loginAs(page, request, ACCOUNTS.approver.email, '/class-schedule');
     await page.locator('.ant-select').filter({ hasText: 'Tất cả phòng' }).click();
     await page.locator('.ant-select-item-option').filter({ hasText: 'C.03.02' }).click();
+    // Lọc buổi đang hiệu lực: các buổi đã hủy của những lần chạy trước tích lũy thành nhiều trang, còn buổi thử đang hiệu
+    // lực chỉ có của lần chạy này (beforeAll đã hủy phần còn sót).
+    await page.locator('.ant-select').filter({ hasText: 'Mọi trạng thái' }).click();
+    await page.locator('.ant-select-item-option').filter({ hasText: 'Đang hiệu lực' }).click();
     await showRow(page, klass);
-    const first = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: klass }).first();
-    await expect(first).toBeVisible();
-    // Lớp có ba buổi; nhớ ngày giờ của buổi sắp hủy để sau khi bảng tải lại vẫn kiểm đúng buổi đó.
-    const when = /\d{2}:\d{2} \d{2}\/\d{2}\/\d{4}/.exec(await first.innerText())![0];
-    const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: klass }).filter({ hasText: when });
+    const rows = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: klass });
+    await expect(rows).toHaveCount(3);
+    // Nhớ ngày giờ của buổi sắp hủy để kiểm đúng buổi đó sau khi bảng tải lại.
+    const when = /(\d{2}):(\d{2}) (\d{2})\/(\d{2})\/(\d{4})/.exec(await rows.first().innerText())!;
+    const row = rows.filter({ hasText: when[0] });
     await row.getByRole('button', { name: 'Hủy buổi' }).click();
     await page.getByRole('button', { name: 'Hủy buổi' }).last().click();
     await expect(page.getByText('Đã hủy buổi học')).toBeVisible();
-    // Bảng tải lại sau khi hủy (có thể về trang 1), nên lật lại tới buổi vừa hủy và thử lại đến khi bảng ổn định.
-    await expect(async () => {
-      await showRow(page, when);
-      await expect(row).toContainText('Đã hủy', { timeout: 1000 });
-    }).toPass({ timeout: 20000 });
+    await expect(row).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+
+    const headers = { Authorization: `Bearer ${await apiToken(request, ACCOUNTS.approver.email)}` };
+    const start = new Date(Number(when[5]), Number(when[4]) - 1, Number(when[3]), Number(when[1]), Number(when[2]));
+    const end = new Date(start.getTime() + 135 * 60 * 1000);
+    // API lọc theo ngày dạng yyyy-mm-dd.
+    const day = `${when[5]}-${when[4]}-${when[3]}`;
+    const list = await (await request.get(`/api/class-schedule?roomCode=C.03.02&from=${day}&to=${day}&pageSize=100`, { headers })).json();
+    const mine = (list.items as { classCode: string; startAt: string; status: string }[]).filter((x) => x.classCode === klass && new Date(x.startAt).getTime() === start.getTime());
+    expect(mine.map((x) => x.status)).toEqual(['CANCELLED']);
+    const q = new URLSearchParams({ from: start.toISOString(), to: end.toISOString(), capacity: '30', pageSize: '100' });
+    const free = (await (await request.get(`/api/rooms/available?${q}`, { headers: { Authorization: `Bearer ${await apiToken(request, ACCOUNTS.requester.email)}` } })).json()).items;
+    expect(free.map((x: { code: string }) => x.code)).toContain('C.03.02');
   });
 
   test('người đăng ký không vào được trang lịch học chính khóa và API trả 403', async ({ page, request }) => {

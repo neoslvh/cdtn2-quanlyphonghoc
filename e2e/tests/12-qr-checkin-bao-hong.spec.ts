@@ -2,6 +2,9 @@ import { execSync } from 'node:child_process';
 import { APIRequestContext, expect, test } from '@playwright/test';
 import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createApprover, createRequest, loginAs, runTag } from './support';
 
+const handover = async (request: APIRequestContext, id: string) =>
+  expect((await request.post(`/api/requests/${id}/handover`, { headers: auth(await apiToken(request, ACCOUNTS.facility.email)), data: {} })).status()).toBe(200);
+
 // E2E-15: mã QR (SCRUM-10), check-in (SCRUM-23), báo hỏng (SCRUM-24) trên hệ thống thật.
 // Dùng phòng C.03.02 vì các bộ test khác không đặt phòng này; thiết bị bị báo hỏng không tự trở lại Tốt khi chưa có bảo trì (SCRUM-25).
 const ROOM = 'C.03.02';
@@ -57,6 +60,11 @@ test.describe('E2E-15 mã QR, check-in, báo hỏng', () => {
     const room = await roomOf(request, ROOM);
     const other = await roomOf(request, 'D.02.01');
     await loginAs(page, request, ACCOUNTS.requester.email, `/requests/${r.id}`);
+    // Thứ tự sử dụng phòng: chưa bàn giao thì chưa check-in được.
+    await expect(page.getByText('Phòng chưa được bàn giao')).toBeVisible();
+    await expect(page.getByLabel('Mã QR phòng')).toHaveCount(0);
+    await handover(request, r.id);
+    await page.reload();
     const input = page.getByLabel('Mã QR phòng');
     await input.fill((await roomToken(request, other.id)).token);
     await page.getByRole('button', { name: 'Xác nhận check-in' }).click();
@@ -68,24 +76,18 @@ test.describe('E2E-15 mã QR, check-in, báo hỏng', () => {
     await expect(page.getByText('Chưa check-in')).toBeVisible();
   });
 
-  // Báo hỏng chỉ trong thời gian dùng phòng; phiếu E2E ở xa trong tương lai nên kiểm trường hợp bị chặn và thiết bị giữ Tốt.
-  // Ca gửi thành công nằm ở test API và PostgreSQL, vì không dời được giờ phiếu qua API.
-  test('TC-FR19 báo hỏng: bắt buộc chọn thiết bị và mô tả; ngoài giờ dùng phòng bị chặn, thiết bị giữ nguyên', async ({ page, request }) => {
+  // Báo hỏng chỉ sau khi đã check-in (thứ tự sử dụng phòng). Phiếu E2E ở xa trong tương lai nên chưa check-in được:
+  // kiểm không có nút báo hỏng, API chặn và thiết bị giữ nguyên. Ca gửi thành công nằm ở test cần E2E_PSQL bên dưới.
+  test('TC-FR19 báo hỏng: chưa check-in thì không có nút báo hỏng, máy chủ chặn, thiết bị giữ nguyên', async ({ page, request }) => {
     const r = await approvedRequest(request);
+    await handover(request, r.id);
     const room = await roomOf(request, ROOM);
     const eq = room.equipmentItems.find((e: { equipmentType: string; status: string }) => e.equipmentType === 'MICROPHONE');
     await loginAs(page, request, ACCOUNTS.requester.email, `/requests/${r.id}`);
-    await page.getByRole('button', { name: 'Báo hỏng thiết bị' }).click();
-    const modal = page.locator('.ant-modal');
-    await modal.getByRole('button', { name: 'Gửi báo hỏng' }).click();
-    await expect(modal.getByText('Chọn thiết bị bị hỏng')).toBeVisible();
-    await expect(modal.getByText('Mô tả tình trạng hỏng')).toBeVisible();
-    await modal.locator('.ant-select').click();
-    await page.locator('.ant-select-item-option').filter({ hasText: eq.assetCode }).click();
-    await modal.getByPlaceholder(/Máy chiếu không lên hình/).fill(`Micro rè ${runTag()}`);
-    await modal.locator('input[type=file]').setInputFiles({ name: 'micro.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]) });
-    await modal.getByRole('button', { name: 'Gửi báo hỏng' }).click();
-    await expect(modal.getByText(/^Chỉ báo hỏng được trong thời gian sử dụng phòng, từ /)).toBeVisible();
+    await expect(page.getByLabel('Mã QR phòng')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Báo hỏng thiết bị' })).toHaveCount(0);
+    const sent = await request.post('/api/incidents', { headers: auth(await apiToken(request, ACCOUNTS.requester.email)), multipart: { requestId: r.id, equipmentId: eq.id, description: `Micro rè ${runTag()}` } });
+    expect([sent.status(), (await sent.json()).error.message]).toEqual([409, 'Cần check-in tại phòng trước khi báo hỏng thiết bị.']);
     const after = await roomOf(request, ROOM);
     expect(after.equipmentItems.find((e: { id: string }) => e.id === eq.id).status).toBe(eq.status);
   });
@@ -99,6 +101,7 @@ test.describe('E2E-15 mã QR, check-in, báo hỏng', () => {
     const window = "start_at = now() + interval '5 minutes', end_at = now() + interval '65 minutes'";
     sql(`UPDATE usage_request SET ${window} WHERE id = '${r.id}'; UPDATE room_booking SET ${window} WHERE request_id = '${r.id}'; UPDATE equipment SET status = 'GOOD' WHERE id = '${eq.id}';`);
     try {
+      await handover(request, r.id);
       await loginAs(page, request, ACCOUNTS.requester.email, `/requests/${r.id}`);
       await page.getByLabel('Mã QR phòng').fill(`https://qlphong.test/qr/${(await roomToken(request, room.id)).token}`);
       await page.getByRole('button', { name: 'Xác nhận check-in' }).click();
@@ -106,6 +109,9 @@ test.describe('E2E-15 mã QR, check-in, báo hỏng', () => {
 
       await page.getByRole('button', { name: 'Báo hỏng thiết bị' }).click();
       const modal = page.locator('.ant-modal');
+      await modal.getByRole('button', { name: 'Gửi báo hỏng' }).click();
+      await expect(modal.getByText('Chọn thiết bị bị hỏng')).toBeVisible();
+      await expect(modal.getByText('Mô tả tình trạng hỏng')).toBeVisible();
       await modal.locator('.ant-select').click();
       await page.locator('.ant-select-item-option').filter({ hasText: eq.assetCode }).click();
       await modal.getByPlaceholder(/Máy chiếu không lên hình/).fill(desc);
