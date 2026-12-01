@@ -6,10 +6,11 @@ Tài liệu này bổ sung cho SRS (FR-10, FR-11, FR-14, FR-21), API Contract m�
 
 | Phương thức | Đường dẫn | Quyền | Mô tả |
 |---|---|---|---|
-| GET | /approvals | APPROVER | Phiếu PENDING có bước đang chờ đơn vị của người gọi, cũ nhất trước. Phân trang bằng `page`, `pageSize`. |
+| GET | /approvals | APPROVER | Phiếu PENDING có bước đang chờ đơn vị của người gọi, cũ nhất trước. Phân trang bằng `page`, `pageSize`. Thêm `scope=handled` thì trả các phiếu có bước của đơn vị người gọi đã đồng ý hoặc từ chối (mọi trạng thái phiếu), mới gửi trước, để người duyệt theo dõi tiếp. |
+| GET | /requests/:id | REQUESTER (phiếu của mình), APPROVER (phiếu có bước của đơn vị mình), FACILITY_STAFF, ADMIN | Chi tiết phiếu. Người duyệt của đơn vị không có bước trong phiếu, kể cả phiếu nháp chưa có chuỗi duyệt, nhận 404 như phiếu không tồn tại. |
 | POST | /requests/:id/approve | APPROVER của đơn vị ở bước hiện tại | Đồng ý bước hiện tại, `reason` tùy chọn. Bước cuối tạo `room_booking` ACTIVE và chuyển phiếu sang APPROVED. |
 | POST | /requests/:id/reject | APPROVER của đơn vị ở bước hiện tại | Từ chối, bắt buộc `reason`. Phiếu sang REJECTED, các bước sau bị hủy. |
-| GET | /requests/:id/pdf | REQUESTER (phiếu của mình), FACILITY_STAFF, ADMIN | Phiếu đề xuất dạng PDF (FR-15, SCRUM-20): thông tin yêu cầu, thiết bị, tài liệu đính kèm và từng cấp duyệt kèm thời điểm, ghi chú; tên tệp `REQ-xxx.pdf`. Chỉ khi APPROVED, còn lại trả 409 `INVALID_STATE`. Phông Roboto để hiện đủ dấu tiếng Việt. |
+| GET | /requests/:id/pdf | REQUESTER (phiếu của mình), APPROVER (phiếu có bước của đơn vị mình), FACILITY_STAFF, ADMIN | Phiếu đề xuất dạng PDF (FR-15, SCRUM-20): thông tin yêu cầu, thiết bị, tài liệu đính kèm và từng cấp duyệt kèm thời điểm, ghi chú; tên tệp `REQ-xxx.pdf`. Chỉ khi APPROVED, còn lại trả 409 `INVALID_STATE`. Phông Roboto để hiện đủ dấu tiếng Việt. |
 | GET | /notifications | Đã đăng nhập | Thông báo của chính người gọi, mới nhất trước. Tham số `unread=true` chỉ lấy thông báo chưa đọc. Trả thêm `unread` là tổng số chưa đọc. |
 | PATCH | /notifications/:id/read | Đã đăng nhập | Đánh dấu một thông báo của mình là đã đọc. Thông báo của người khác trả 404. |
 | POST | /notifications/read-all | Đã đăng nhập | Đánh dấu mọi thông báo của mình là đã đọc, trả `updated`. |
@@ -37,7 +38,7 @@ Các giá trị `action` đang dùng: REQUEST_CREATED, REQUEST_UPDATED, REQUEST_
 
 | Phương thức | Đường dẫn | Quyền | Mô tả |
 |---|---|---|---|
-| GET | /approval-rules | ADMIN | `{ items }` xếp theo ưu tiên tăng dần, mỗi phần tử `{ id, code, name, priority, condition, targetOrg: { id, name }, active }` |
+| GET | /approval-rules | ADMIN | `{ items, uncovered }`: `items` xếp theo ưu tiên tăng dần, mỗi phần tử `{ id, code, name, priority, condition, targetOrg: { id, name }, active }`; `uncovered` là danh sách `{ from, to }` (HH:mm) các khoảng giờ kết thúc trong 07:00 đến 21:30 chưa có quy tắc khung giờ đang bật nào phủ |
 | POST | /approval-rules | ADMIN | Nhận `{ code, name, priority, targetOrgId, active, condition }`, trả 201 `{ rule }` |
 | PATCH | /approval-rules/:id | ADMIN | Gửi trường nào sửa trường đó, ví dụ chỉ `{ active }` để bật tắt; trả `{ rule }` |
 
@@ -46,4 +47,8 @@ Bảng `approval_rule` theo ERD v4.1 (migration `20261201010000_quy_tac_duyet`),
 Một quy tắc khớp khi phiếu thỏa mọi điều kiện có trong quy tắc. Khung giờ xét theo giờ kết thúc của hoạt động, nằm trong khoảng (timeFrom, timeTo]: hoạt động kết thúc đúng 18:00 thuộc giờ hành chính, hoạt động có phần sau 18:00 (ví dụ 17:00 đến 19:00) thuộc khung buổi tối nên do Trung tâm Hỗ trợ Sinh viên xác nhận thay Phòng Đào tạo. Phiếu cần Ban Giám hiệu phê duyệt phải kèm văn bản (BR-05), ngưỡng trong thông báo lấy từ quy tắc nên đổi cùng cấu hình.
 
 Kiểm tra dữ liệu: mã gồm chữ in hoa, số, dấu gạch dưới, 2 đến 50 ký tự, không trùng (kể cả hai người thêm cùng lúc); tên tối đa 150 ký tự; ưu tiên là số nguyên 1 đến 1000 (CHECK ở cơ sở dữ liệu); đơn vị xử lý phải là đơn vị duyệt hoặc quản lý phòng đang hoạt động; giờ bắt đầu trước giờ kết thúc. Sai trả 400 kèm `details` theo từng ô. Phiếu gửi sau khi lưu áp dụng quy tắc mới, phiếu đã gửi giữ nguyên chuỗi duyệt đã sinh. Nhật ký ghi `APPROVAL_RULE_CREATED`, `APPROVAL_RULE_UPDATED` kèm giá trị trước và sau.
+
+Cảnh báo khoảng giờ chưa phủ (FR-16): phiếu kết thúc trong khoảng không có quy tắc khung giờ nào khớp chỉ còn bước của Phòng Quản trị cơ sở vật chất, nên trang Quy tắc duyệt hiện cảnh báo theo `uncovered`, ví dụ tắt `TTHTSV_BUOI_TOI` thì báo 18:00 đến 21:30. Quy tắc có thêm điều kiện số người không tính là phủ vì không áp dụng cho mọi phiếu. Đây là cảnh báo, máy chủ vẫn cho lưu cấu hình.
+
+Seed có thêm tài khoản người duyệt của Trung tâm Hỗ trợ Sinh viên `tthtsv@qlphong.local` (mật khẩu như các tài khoản mẫu khác) để duyệt phiếu buổi tối khi chạy thử.
 

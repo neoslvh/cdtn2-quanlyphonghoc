@@ -52,7 +52,8 @@ Mật khẩu mặc định của ba tài khoản dưới đây là `Demo@12345` 
 |---|---|
 | admin@qlphong.local | ADMIN, duyệt tài khoản tại mục Tài khoản |
 | csvc@qlphong.local | FACILITY_STAFF |
-| daotao@qlphong.local | APPROVER |
+| daotao@qlphong.local | APPROVER, Phòng Đào tạo (phiếu giờ hành chính) |
+| tthtsv@qlphong.local | APPROVER, Trung tâm Hỗ trợ Sinh viên (phiếu sau 18:00) |
 
 Tài khoản do quản trị viên cấp (FR-01, US-17): ADMIN vào mục Tài khoản, chọn Thêm tài khoản, hệ thống sinh mật khẩu tạm và chỉ hiện một lần. Người dùng bắt buộc đổi mật khẩu ở lần đăng nhập đầu, cũng như sau khi ADMIN đặt lại mật khẩu. Hiện chưa tích hợp được tài khoản của trường nên không dùng đăng nhập một lần (SSO).
 
