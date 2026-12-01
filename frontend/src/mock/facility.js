@@ -228,7 +228,7 @@ export function facilityRoutes(route) {
       const from = q.get('from') ? dayjs(q.get('from')) : null;
       const to = q.get('to') ? dayjs(q.get('to')) : null;
       const inRange = requests.filter((r) => (!from || !dayjs(r.startAt).isBefore(from)) && (!to || dayjs(r.startAt).isBefore(to)));
-      const byStatus = { DRAFT: 0, PENDING: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0 };
+      const byStatus = { DRAFT: 0, PENDING: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0, EXPIRED: 0 };
       inRange.forEach((r) => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
       const usage = new Map();
       for (const r of inRange.filter((x) => x.status === 'APPROVED')) {
@@ -241,6 +241,17 @@ export function facilityRoutes(route) {
         requests: { total: inRange.length, byStatus },
         brokenEquipment: equipment.filter((e) => e.status !== 'GOOD').length,
         openIncidents: incidents.filter((i) => i.status !== 'RESOLVED').length,
+        incidents: (() => {
+          const inR = incidents.filter((i) => (!from || !dayjs(i.createdAt).isBefore(from)) && (!to || dayjs(i.createdAt).isBefore(to)));
+          const map = new Map();
+          for (const i of inR) {
+            const e = findEq(i.equipmentId);
+            const row = map.get(e.id) || { assetCode: e.assetCode, name: e.name, roomCode: e.roomId ? roomOf(e.roomId).code : null, reports: 0 };
+            row.reports += 1;
+            map.set(e.id, row);
+          }
+          return { reports: inR.length, equipmentCount: map.size, equipment: [...map.values()].sort((a, b) => b.reports - a.reports) };
+        })(),
         roomUsage: [...usage.values()].sort((a, b) => b.hours - a.hours),
       };
     }),
