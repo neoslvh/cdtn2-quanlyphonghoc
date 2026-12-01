@@ -12,22 +12,17 @@ Quản lý thiết bị (SCRUM-9) và lịch đã duyệt của phòng (SCRUM-16
 
 Bàn giao và nhận trả (SCRUM-22), check-in (SCRUM-23) đã có ở máy chủ, xem `API_QR_CheckIn_BaoHong.md` mục 2 và mục 4.
 
-## 3. Bảo trì (SCRUM-25)
+## 3. Bảo trì (đã có)
 
-| Phương thức | Đường dẫn | Giao diện gửi | Giao diện cần nhận |
-|---|---|---|---|
-| POST | /maintenance-tickets | `{ incidentId, note }` | `{ ticket }`. Thiết bị chuyển `MAINTENANCE`, báo hỏng chuyển `IN_PROGRESS` |
-| PATCH | /maintenance-tickets/{id} | `{ status: 'DONE', note }` | `{ ticket }`. Thiết bị trở lại `GOOD`, báo hỏng chuyển `RESOLVED` |
-
-Báo hỏng (POST /incidents, GET /incidents) đã có ở máy chủ (SCRUM-24), xem `API_QR_CheckIn_BaoHong.md`. Khi có phiếu bảo trì, GET /incidents điền `ticket: { id, status, note }` thay cho `null`.
+Phiếu bảo trì (SCRUM-25) đã có ở máy chủ, xem `API_QR_CheckIn_BaoHong.md` mục 7.
 
 ## 4. Quy tắc duyệt (đã có)
 
 Quy tắc duyệt (SCRUM-17, SCRUM-21) đã có ở máy chủ, xem `API_PheDuyet.md` mục 4.
 
-## 5. Báo cáo thống kê (SCRUM-27)
+## 5. Báo cáo thống kê (đã có)
 
-GET /reports/summary nhận `from`, `to` và trả `{ requests: { total, byStatus }, brokenEquipment, openIncidents, roomUsage }`. Trong đó `byStatus` đếm theo `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `EXPIRED`; `roomUsage` là danh sách `{ roomCode, roomName, bookings, hours }` của các lượt đã duyệt, xếp giảm dần theo số giờ.
+Báo cáo thống kê (SCRUM-27) đã có ở máy chủ, xem `API_QR_CheckIn_BaoHong.md` mục 8.
 
 ## 6. Bổ sung cho các màn hình đã có API
 

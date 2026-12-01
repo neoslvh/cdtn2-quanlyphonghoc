@@ -6,9 +6,9 @@ Kết quả chạy ngày 27/11/2026 trên nhánh `Khoa` sau khi gộp `staging` 
 
 | Tầng | Số ca | Đạt | Không đạt | Bỏ qua |
 |---|---|---|---|---|
-| Backend: unit, API, tích hợp PostgreSQL thật | 263 | 263 | 0 | 0 |
+| Backend: unit, API, tích hợp PostgreSQL thật | 270 | 270 | 0 | 0 |
 | Giao diện, dữ liệu giả (Vitest) | 53 | 53 | 0 | 0 |
-| Toàn hệ thống trên Chrome (Playwright) | 81 | 77 | 0 | 4 |
+| Toàn hệ thống trên Chrome (Playwright) | 82 | 78 | 0 | 4 |
 | Toàn hệ thống trên dữ liệu giả (Playwright, `E2E_MOCK=1`) | 4 | 4 | 0 | 0 |
 | Lặp lại trên Microsoft Edge (Playwright, `E2E_CHANNEL=msedge`) | 40 | 40 | 0 | 0 |
 
@@ -20,13 +20,13 @@ Bộ test case gốc có 73 ca. Bốn ca viết cho trang chủ kiểu cũ (TC-A
 
 | Trạng thái | Số ca |
 |---|---|
-| Pass | 104 |
+| Pass | 109 |
 | Fail | 0 |
-| Blocked | 5 |
+| Blocked | 0 |
 | Chưa chạy | 1 |
 | Tổng | 110 |
 
-Không còn ca Fail: TC-FR12-02 (phiếu sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên) đạt từ ngày 01/12/2026 khi chuỗi duyệt sinh từ quy tắc. Năm ca Blocked thuộc các chức năng đã có giao diện nhưng máy chủ chưa có API: bảo trì (SCRUM-25), báo cáo (SCRUM-27). Hai ca quy tắc duyệt (TC-FR16-01, TC-FR16-02) chuyển Pass ngày 01/12/2026. Bốn ca thiết bị và lịch phòng (TC-FR04-01, TC-FR04-02, TC-FR11-01, TC-FR11-02) chuyển Pass ngày 01/12/2026. Hai ca bàn giao (TC-FR17-01, TC-FR17-02) chuyển Pass khi có API SCRUM-22. Sáu ca của mã QR, check-in và báo hỏng (TC-FR05-01, TC-FR05-02, TC-FR18-01, TC-FR18-02, TC-FR19-01, TC-FR19-02) chuyển sang Pass sau khi có API ở mục 6. Giao diện của các chức năng này đã đạt khi chạy trên dữ liệu giả. Ca Chưa chạy là TC-NFR05-01, cần năm người ngoài nhóm thử trực tiếp.
+Không còn ca Fail: TC-FR12-02 (phiếu sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên) đạt từ ngày 01/12/2026 khi chuỗi duyệt sinh từ quy tắc. Không còn ca Blocked: bảo trì (TC-FR20-01, TC-FR20-03) và báo cáo thống kê (TC-FR22-01 đến TC-FR22-03) chuyển Pass ngày 02/12/2026 khi có API SCRUM-25, SCRUM-27. Hai ca quy tắc duyệt (TC-FR16-01, TC-FR16-02) chuyển Pass ngày 01/12/2026. Bốn ca thiết bị và lịch phòng (TC-FR04-01, TC-FR04-02, TC-FR11-01, TC-FR11-02) chuyển Pass ngày 01/12/2026. Hai ca bàn giao (TC-FR17-01, TC-FR17-02) chuyển Pass khi có API SCRUM-22. Sáu ca của mã QR, check-in và báo hỏng (TC-FR05-01, TC-FR05-02, TC-FR18-01, TC-FR18-02, TC-FR19-01, TC-FR19-02) chuyển sang Pass sau khi có API ở mục 6. Giao diện của các chức năng này đã đạt khi chạy trên dữ liệu giả. Ca Chưa chạy là TC-NFR05-01, cần năm người ngoài nhóm thử trực tiếp.
 
 ## 3. Đo hiệu năng
 
@@ -52,10 +52,14 @@ Ba thẻ SCRUM-10, SCRUM-23, SCRUM-24 có API theo `API_QR_CheckIn_BaoHong.md`. 
 
 Khi kiểm thử phát hiện thêm hai lỗi cấu hình triển khai bằng docker và đã sửa: nginx chuyển tiếp `Host` không kèm cổng nên mã QR trỏ sai địa chỉ khi chạy ở cổng 8080, và CSP không cho ảnh `blob:` nên hộp mã QR không hiện ảnh.
 
-## 7. Phần chưa tự động hóa được
+## 7. Lỗi môi trường phát triển
 
-Quét mã QR bằng camera điện thoại, in phiếu ra giấy, thử với người dùng thật (NFR-05), xem bằng mắt trên điện thoại thật, triển khai Render và đồng bộ Jira tự động (repo chưa có secrets) vẫn phải kiểm tay. Bộ Playwright chưa chạy trong CI của pull request. Ca hủy buổi học của E2E-04 chập chờn (lần chạy ngày 28/11/2026: chạy riêng ba lần thì lỗi một lần), do bảng buổi học tải lại sau khi hủy; chưa sửa.
+Khi chạy giao diện bằng `npm run dev`, proxy của Vite 8.3.4 trên Node 24 thỉnh thoảng treo phần thân của phản hồi lớn khi dùng lại kết nối keep-alive tới backend: thử 15 lần gọi GET /api/users (khoảng 70 KB) qua proxy thì 8 lần treo, gọi thẳng backend thì không lần nào. Hậu quả là ô Người thực hiện ở trang Nhật ký đôi khi rỗng và bộ E2E chạy chậm, lỗi ngẫu nhiên. Đã sửa ở `frontend/vite.config.js` bằng cách cho proxy mở kết nối mới mỗi lần gọi; triển khai bằng nginx hoặc Render không dùng proxy này nên không bị ảnh hưởng.
 
-## 8. Cách chạy lại
+## 8. Phần chưa tự động hóa được
+
+Quét mã QR bằng camera điện thoại, in phiếu ra giấy, thử với người dùng thật (NFR-05), xem bằng mắt trên điện thoại thật, triển khai Render và đồng bộ Jira tự động (repo chưa có secrets) vẫn phải kiểm tay. Bộ Playwright chưa chạy trong CI của pull request. Ca hủy buổi học của E2E-04 từng chập chờn vì lớp thử có ba buổi và sau khi bảng tải lại, test kiểm nhầm sang buổi khác; đã sửa ngày 02/12/2026 để kiểm đúng buổi theo ngày giờ, chạy lại bốn lần đều đạt.
+
+## 9. Cách chạy lại
 
 Dựng backend và giao diện như `docs/test-plan.md`, rồi chạy `npx playwright test` trong thư mục `e2e` với `E2E_BASE_URL` trỏ tới giao diện. Đặt `E2E_CHANNEL=msedge` để chạy trên Edge. Đặt `E2E_PSQL`, ví dụ `docker exec qlphong-test-db psql -U qlphong -d qlphong`, để chạy ca check-in và báo hỏng trong giờ dùng phòng. Để chạy bốn ca trên dữ liệu giả, dựng thêm một bản giao diện với `VITE_API_MOCK=true` và chạy `E2E_MOCK=1 npx playwright test tests/10-giao-dien-du-lieu-gia.spec.ts`.

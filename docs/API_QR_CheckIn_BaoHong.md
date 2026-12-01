@@ -1,6 +1,6 @@
-# API thiết bị, lịch phòng, mã QR, check-in, báo hỏng và bàn giao
+# API thiết bị, lịch phòng, mã QR, check-in, báo hỏng, bàn giao, bảo trì và báo cáo
 
-Tài liệu mô tả các API của FR-05 (SCRUM-10), FR-18 (SCRUM-23), FR-19 (SCRUM-24) FR-17 (SCRUM-22), FR-04 (SCRUM-9) và FR-11 (SCRUM-16). Đường dẫn đặt dưới `/api`, lỗi theo mẫu chung `{ error: { code, message, details } }` của API Contract mục 1.1. Dữ liệu lưu ở hai bảng `checkin` và `incident_report` theo ERD v4.1 (migration `20261129000000_checkin_bao_hong`); bảng `incident_report` có thêm cột `image_name` giữ tên gốc của ảnh để hiển thị.
+Tài liệu mô tả các API của FR-05 (SCRUM-10), FR-18 (SCRUM-23), FR-19 (SCRUM-24) FR-17 (SCRUM-22), FR-04 (SCRUM-9), FR-11 (SCRUM-16), FR-20 (SCRUM-25) và FR-22 (SCRUM-27). Đường dẫn đặt dưới `/api`, lỗi theo mẫu chung `{ error: { code, message, details } }` của API Contract mục 1.1. Dữ liệu lưu ở hai bảng `checkin` và `incident_report` theo ERD v4.1 (migration `20261129000000_checkin_bao_hong`); bảng `incident_report` có thêm cột `image_name` giữ tên gốc của ảnh để hiển thị.
 
 ## 1. Mã QR của phòng và thiết bị (SCRUM-10)
 
@@ -79,4 +79,26 @@ GET /rooms/{id}/bookings, mọi vai trò đã đăng nhập, nhận `from`, `to`
 - `type: 'CLASS'`: buổi học chính khóa đang hiệu lực, gồm `sessionId`, `startAt`, `endAt`, `courseCode`, `courseName`, `classCode`.
 
 Phiếu đang chờ duyệt chưa giữ phòng nên không có trong lịch. Thiếu hoặc sai `from`, `to`, hay khoảng quá 31 ngày trả 400; phòng không có trả 404. Giao diện xem theo ngày hoặc theo tuần (thứ hai đến chủ nhật).
+
+## 7. Phiếu bảo trì (SCRUM-25)
+
+| Phương thức | Đường dẫn | Quyền | Mô tả |
+|---|---|---|---|
+| POST | /maintenance-tickets | FACILITY_STAFF, ADMIN | Nhận `{ incidentId, note }`, trả 201 `{ ticket }` |
+| PATCH | /maintenance-tickets/{id} | FACILITY_STAFF, ADMIN | `{ status: 'DONE', note }` để hoàn tất, hoặc chỉ `{ note }` để ghi tiến độ; trả `{ ticket }` |
+
+Phiếu gồm `{ id, incidentId, equipmentId, status, startedAt, completedAt, note }`, `status` là `IN_PROGRESS` hoặc `DONE`. Bảng `maintenance_ticket` theo ERD v4.1 (migration `20261201020000_bao_tri`), unique `incident_id` nên mỗi báo hỏng có tối đa một phiếu; CHECK bảo đảm phiếu `DONE` luôn có `completed_at` và ngược lại.
+
+Tạo phiếu chỉ từ báo hỏng `OPEN`, trong một giao dịch: báo hỏng sang `IN_PROGRESS`, thiết bị sang `MAINTENANCE` (không còn khả dụng khi tra cứu, lập phiếu và không báo hỏng lại được), ghi nhật ký `MAINTENANCE_STARTED`. Báo hỏng đã có phiếu hoặc đã xử lý trả 409 `INVALID_STATE`; hai người bấm cùng lúc chỉ một thành công. Hoàn tất cũng trong một giao dịch: phiếu sang `DONE` kèm thời điểm, báo hỏng sang `RESOLVED`, thiết bị trở lại `GOOD`, ghi nhật ký `MAINTENANCE_DONE`. Phiếu đã hoàn tất trả 409 "Phiếu bảo trì đã hoàn tất."; `status` khác `DONE` trả 400. GET /incidents trả `ticket: { id, status, note }` cho báo hỏng đã có phiếu.
+
+## 8. Báo cáo thống kê (SCRUM-27)
+
+GET /reports/summary, chỉ ADMIN, nhận `from`, `to` (ISO 8601 có múi giờ, khoảng không quá 366 ngày) và trả:
+
+- `requests: { total, byStatus }`: số yêu cầu có giờ bắt đầu trong khoảng, đếm theo `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `EXPIRED`.
+- `roomUsage`: danh sách `{ roomCode, roomName, bookings, hours }` của các lượt đặt đang giữ phòng trong khoảng, xếp giảm dần theo số giờ.
+- `incidents: { reports, equipmentCount, equipment }`: số báo hỏng tạo trong khoảng, số thiết bị bị báo hỏng và danh sách `{ assetCode, name, roomCode, reports }` xếp theo số lần báo hỏng.
+- `brokenEquipment`: số thiết bị đang Hỏng hoặc Đang bảo trì; `openIncidents`: số báo hỏng chưa xử lý xong (hai số này tính tại thời điểm xem).
+
+Thiếu hoặc sai `from`, `to`, hay khoảng quá 366 ngày trả 400.
 
