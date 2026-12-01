@@ -229,12 +229,20 @@ function fakeDb() {
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
-    cancelRequest: async (rid, reason, now, log) => {
+    cancelRequest: async (rid, reason, now, log, notice) => {
       const r = requests.find((x) => x.id === rid);
-      if (!['DRAFT', 'PENDING'].includes(r.status)) return null;
+      const approvedEarly = r.status === 'APPROVED' && r.startAt > now && !r.handover;
+      if (!['DRAFT', 'PENDING'].includes(r.status) && !approvedEarly) return null;
       r.status = 'CANCELLED';
       r.cancelReason = reason;
       r.steps = r.steps.map((st) => (['PENDING', 'WAITING'].includes(st.status) ? { ...st, status: 'CANCELLED' } : st));
+      for (const b of bookings.filter((x) => x.requestId === rid && x.status === 'ACTIVE')) b.status = 'CANCELLED';
+      if (notice) {
+        const facility = ORGS.find((o) => o.type === 'FACILITY_UNIT').id;
+        for (const u of users.filter((x) => x.status === 'ACTIVE' && (x.role === 'FACILITY_STAFF' || (x.role === 'APPROVER' && x.organizationId === facility)))) {
+          notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: u.id, requestId: rid, title: notice.title, message: notice.message, readAt: null, createdAt: new Date() });
+        }
+      }
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },

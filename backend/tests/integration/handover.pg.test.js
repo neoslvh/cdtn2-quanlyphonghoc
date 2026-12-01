@@ -22,7 +22,8 @@ maybe('bàn giao và nhận trả trên PostgreSQL thật', () => {
   beforeAll(async () => {
     requester = await prisma.user.findUnique({ where: { email: 'sv01@qlphong.local' }, include: { organization: true } });
     staff = await prisma.user.findUnique({ where: { email: 'csvc@qlphong.local' } });
-    room = await prisma.room.findUnique({ where: { code: 'D.02.01' } });
+    // Phòng riêng của test này: các test khác báo hỏng thiết bị ở D.02.01 chạy song song làm đổi tình trạng thiết bị.
+    room = await prisma.room.findUnique({ where: { code: 'A.10.02' } });
   });
   afterAll(async () => {
     const ids = (await prisma.usageRequest.findMany({ where: { purpose: tag }, select: { id: true } })).map((r) => r.id);
@@ -98,10 +99,20 @@ maybe('bàn giao và nhận trả trên PostgreSQL thật', () => {
     await mk(10, 12, 'APPROVED');
     expect((await requests.get(requester, a)).competing.map((c) => c.id)).toEqual([b]);
     const upcoming = await prisma.usageRequest.findMany({ where: { roomId: room.id, status: 'APPROVED', startAt: { gt: fromVN(2034, 4, 1, 0) } }, select: { id: true } });
-    const n = await notifyUpcoming(db, { roomId: room.id, now: fromVN(2034, 4, 1, 0), what: 'Phòng D.02.01 chuyển sang bảo trì.' });
+    const since = new Date();
+    const n = await notifyUpcoming(db, { roomId: room.id, now: fromVN(2034, 4, 1, 0), what: 'Phòng A.10.02 chuyển sang bảo trì.' });
     expect(n).toBe(upcoming.length);
-    const mine = await prisma.notification.findMany({ where: { requestId: { in: upcoming.map((x) => x.id) }, title: 'Phòng sắp sử dụng có thay đổi' } });
-    expect(mine.length).toBeGreaterThanOrEqual(1);
-    expect(mine[0].message).toMatch(/^Phòng D\.02\.01 chuyển sang bảo trì\. Yêu cầu REQ-/);
+    const mine = await prisma.notification.findMany({ where: { requestId: { in: upcoming.map((x) => x.id) }, title: 'Phòng sắp sử dụng có thay đổi', message: { startsWith: 'Phòng A.10.02 chuyển sang bảo trì.' }, createdAt: { gte: since } } });
+    expect(mine).toHaveLength(upcoming.length);
+    expect(mine.every((m) => /^Phòng A\.10\.02 chuyển sang bảo trì\. Yêu cầu REQ-\d{3,} lúc .+ có thể bị ảnh hưởng/.test(m.message))).toBe(true);
+  });
+
+  test('phiếu đã bàn giao thì lệnh hủy ở cơ sở dữ liệu không có tác dụng, kể cả khi bỏ qua kiểm tra ở service', async () => {
+    const id = await approved();
+    clock.now = fromVN(2034, 3, 1, 7, 30);
+    await facility.handover(staff, id, {});
+    expect(await db.cancelRequest(id, 'Thử', fromVN(2034, 3, 1, 7, 40))).toBeNull();
+    expect((await prisma.usageRequest.findUnique({ where: { id } })).status).toBe('APPROVED');
+    await expect(requests.cancel(requester, id, 'Đổi ý')).rejects.toMatchObject({ code: 'INVALID_STATE' });
   });
 });
