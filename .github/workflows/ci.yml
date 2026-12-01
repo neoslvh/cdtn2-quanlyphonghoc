@@ -69,6 +69,80 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # Kiểm thử toàn hệ thống bằng Playwright trên Chrome: backend phục vụ luôn bản build giao diện (như khi triển khai một
+  # dịch vụ), cơ sở dữ liệu mới dựng từ migration và seed. E2E_PSQL cho phép bộ test dời giờ phiếu về hiện tại để thử
+  # check-in, báo hỏng và nhắc nhận trả.
+  e2e:
+    name: E2E (Playwright trên Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: qlphong
+          POSTGRES_USER: qlphong
+          POSTGRES_PASSWORD: qlphong_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qlphong -d qlphong"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Bộ test tính ngày giờ theo giờ máy, nên chạy theo giờ Việt Nam như máy của nhóm.
+      TZ: Asia/Ho_Chi_Minh
+      DATABASE_URL: postgresql://qlphong:qlphong_dev@localhost:5432/qlphong
+      # Khóa ký phiên chỉ dùng cho cơ sở dữ liệu tạm của lần chạy CI, không phải khóa của môi trường thật.
+      JWT_SECRET: e2e-ci-only-secret-0123456789abcdef
+      PORT: '3000'
+      UPLOAD_DIR: /tmp/qlphong-uploads
+      CLIENT_DIST_DIR: ${{ github.workspace }}/frontend/dist
+      E2E_BASE_URL: http://localhost:3000
+      E2E_PSQL: psql postgresql://qlphong:qlphong_dev@localhost:5432/qlphong
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            e2e/package-lock.json
+      - name: Build giao diện
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Dựng cơ sở dữ liệu và chạy backend
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+          node prisma/seed.js
+          nohup node src/server.js > /tmp/backend.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/login && exit 0; sleep 1; done
+          cat /tmp/backend.log
+          exit 1
+      - name: Chạy Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright test
+      - name: Lưu báo cáo khi lỗi
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+            /tmp/backend.log
+          retention-days: 7
+
   jira-script:
     name: Script Jira (kiểm thử)
     runs-on: ubuntu-latest
