@@ -32,6 +32,8 @@ function facilityRoutes({ service, guards }) {
   router.post('/requests/:id/checkin', requireAuth, requester, async (req, res) => res.json({ request: await service.checkin(req.user, req.params.id, req.body) }));
 
   router.post('/incidents', requireAuth, requester, upload.single('image'), async (req, res) => res.status(201).json({ incident: await service.reportIncident(req.user, req.body, req.file) }));
+  router.post('/maintenance-tickets', requireAuth, staff, async (req, res) => res.status(201).json({ ticket: await service.createTicket(req.user, req.body) }));
+  router.patch('/maintenance-tickets/:id', requireAuth, staff, async (req, res) => res.json({ ticket: await service.updateTicket(req.user, req.params.id, req.body) }));
   router.get('/incidents', requireAuth, staff, async (req, res) => {
     const paging = pageParams(req.query);
     const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;

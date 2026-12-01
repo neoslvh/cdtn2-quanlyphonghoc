@@ -32,9 +32,9 @@ const toIncident = (i) => ({
   request: { id: i.request.id, code: reqCode(i.request.requestNo) },
   room: { code: i.request.room.code },
   equipment: { id: i.equipment.id, assetCode: i.equipment.assetCode, name: i.equipment.name },
-  // Phiếu bảo trì do SCRUM-25 bổ sung.
-  ticket: null,
+  ticket: i.ticket ? { id: i.ticket.id, status: i.ticket.status, note: i.ticket.note || null } : null,
 });
+const toTicket = (t) => ({ id: t.id, incidentId: t.incidentId, equipmentId: t.equipmentId, status: t.status, startedAt: t.startedAt ? t.startedAt.toISOString() : null, completedAt: t.completedAt ? t.completedAt.toISOString() : null, note: t.note || null });
 
 const invalid = (message) => new ApiError(409, 'INVALID_STATE', message);
 const notFound = (what) => new ApiError(404, 'NOT_FOUND', `Không tìm thấy ${what}.`);
@@ -128,7 +128,7 @@ function createFacilityService({ repo, storage, clock = () => new Date() }) {
       if (e.status !== 'GOOD') throw invalid(e.status === 'BROKEN' ? `Thiết bị ${e.assetCode} đã được báo hỏng và đang chờ xử lý.` : `Thiết bị ${e.assetCode} đang bảo trì.`);
       const imagePath = file ? await storage.save(file.buffer, ext) : null;
       try {
-        const i = await repo.createIncident({ requestId: r.id, equipmentId: e.id, reportedBy: user.id, description, imagePath, imageName: file ? path.basename(file.originalname).slice(0, 255) : null });
+        const i = await repo.createIncident({ requestId: r.id, equipmentId: e.id, reportedBy: user.id, description, imagePath, imageName: file ? path.basename(file.originalname).slice(0, 255) : null, now });
         // null: thiết bị vừa bị người khác báo hỏng giữa lúc kiểm tra và lúc ghi.
         if (!i) throw invalid(`Thiết bị ${e.assetCode} đã được báo hỏng và đang chờ xử lý.`);
         return toIncident(i);
@@ -165,6 +165,37 @@ function createFacilityService({ repo, storage, clock = () => new Date() }) {
       const items = (await repo.listRoomEquipment(r.room.id)).map(snapshot);
       if (!(await repo.returnHandover({ requestId: r.id, userId: user.id, now: clock(), note, items }))) throw invalid('Yêu cầu này đã nhận trả.');
       return toRequest(await repo.findRequest(r.id));
+    },
+
+    /**
+     * Tạo phiếu bảo trì từ báo hỏng mới (FR-20, SCRUM-25): thiết bị chuyển Đang bảo trì, không còn khả dụng khi lập phiếu.
+     * Lỗi: VALIDATION_ERROR, INVALID_STATE khi báo hỏng đã có phiếu hoặc đã xử lý.
+     */
+    async createTicket(user, body) {
+      const b = body || {};
+      const note = noteOf(b.note);
+      const i = isUuid(b.incidentId) ? await repo.findIncident(b.incidentId) : null;
+      if (!i) throw validation([{ field: 'incidentId', message: 'Báo hỏng không tồn tại.' }]);
+      if (i.status !== 'OPEN') throw invalid('Báo hỏng này đã có phiếu bảo trì hoặc đã xử lý xong.');
+      const t = await repo.createTicket({ incidentId: i.id, equipmentId: i.equipment.id, userId: user.id, note, now: clock() });
+      if (!t) throw invalid('Báo hỏng này đã có phiếu bảo trì hoặc đã xử lý xong.');
+      return toTicket(t);
+    },
+
+    /**
+     * Cập nhật phiếu bảo trì: gửi { status: 'DONE' } để hoàn tất (thiết bị trở lại Tốt, báo hỏng Đã xử lý), hoặc chỉ { note }
+     * để ghi chú tiến độ. Lỗi: NOT_FOUND, VALIDATION_ERROR, INVALID_STATE khi phiếu đã hoàn tất.
+     */
+    async updateTicket(user, id, body) {
+      const b = body || {};
+      const t = isUuid(id) ? await repo.findTicket(id) : null;
+      if (!t) throw notFound('phiếu bảo trì');
+      if (b.status !== undefined && b.status !== 'DONE') throw validation([{ field: 'status', message: 'Chỉ chuyển phiếu bảo trì sang Hoàn tất.' }]);
+      const note = b.note === undefined ? undefined : noteOf(b.note);
+      if (t.status === 'DONE') throw invalid('Phiếu bảo trì đã hoàn tất.');
+      const done = b.status === 'DONE' ? await repo.completeTicket({ id: t.id, userId: user.id, note, now: clock() }) : await repo.updateTicketNote({ id: t.id, note: note ?? null });
+      if (!done) throw invalid('Phiếu bảo trì đã hoàn tất.');
+      return toTicket(done);
     },
 
     /** Danh sách báo hỏng cho nhân viên cơ sở vật chất. Lỗi: VALIDATION_ERROR khi trạng thái lọc sai. */

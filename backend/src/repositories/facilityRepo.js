@@ -8,7 +8,9 @@ const incidentInclude = {
   request: { select: { id: true, requestNo: true, room: { select: { code: true } } } },
   equipment: { select: { id: true, assetCode: true, name: true } },
   reporter: { select: { fullName: true } },
+  ticket: { select: { id: true, status: true, note: true } },
 };
+const ticketSelect = { id: true, incidentId: true, equipmentId: true, status: true, startedAt: true, completedAt: true, note: true };
 
 function createFacilityRepo(prisma) {
   return {
@@ -42,11 +44,11 @@ function createFacilityRepo(prisma) {
      * Tạo báo hỏng, chuyển thiết bị từ GOOD sang BROKEN và ghi nhật ký trong một giao dịch. Cập nhật có điều kiện
      * status GOOD nên hai báo hỏng cùng lúc chỉ một thành công; trả null nếu thiết bị không còn GOOD.
      */
-    createIncident: ({ requestId, equipmentId, reportedBy, description, imagePath, imageName }) =>
+    createIncident: ({ requestId, equipmentId, reportedBy, description, imagePath, imageName, now }) =>
       prisma.$transaction(async (tx) => {
         const { count } = await tx.equipment.updateMany({ where: { id: equipmentId, status: 'GOOD' }, data: { status: 'BROKEN' } });
         if (!count) return null;
-        const i = await tx.incidentReport.create({ data: { requestId, equipmentId, reportedBy, description, imagePath, imageName, status: 'OPEN' }, include: incidentInclude });
+        const i = await tx.incidentReport.create({ data: { requestId, equipmentId, reportedBy, description, imagePath, imageName, status: 'OPEN', ...(now ? { createdAt: now } : {}) }, include: incidentInclude });
         await audit(tx, { userId: reportedBy, action: 'INCIDENT_REPORTED', entityType: 'incident_report', entityId: i.id, before: { equipmentStatus: 'GOOD' }, after: { equipmentId, equipmentStatus: 'BROKEN', requestId } });
         return i;
       }),
@@ -71,6 +73,49 @@ function createFacilityRepo(prisma) {
         if (!count) return false;
         await audit(tx, { userId, action: 'REQUEST_RETURNED', entityType: 'usage_request', entityId: requestId, after: { returnedAt: now.toISOString(), returnNote: note, items } });
         return true;
+      }),
+
+    findIncident: (id) => prisma.incidentReport.findUnique({ where: { id }, include: incidentInclude }).catch(missing),
+    findTicket: (id) => prisma.maintenanceTicket.findUnique({ where: { id }, select: ticketSelect }).catch(missing),
+
+    /**
+     * Tạo phiếu bảo trì từ báo hỏng OPEN trong một giao dịch: báo hỏng sang IN_PROGRESS, thiết bị sang MAINTENANCE, ghi nhật ký.
+     * Trả null nếu báo hỏng không còn OPEN hoặc đã có phiếu (hai người bấm cùng lúc).
+     */
+    createTicket: ({ incidentId, equipmentId, userId, note, now }) =>
+      prisma
+        .$transaction(async (tx) => {
+          const { count } = await tx.incidentReport.updateMany({ where: { id: incidentId, status: 'OPEN' }, data: { status: 'IN_PROGRESS' } });
+          if (!count) return null;
+          const t = await tx.maintenanceTicket.create({ data: { incidentId, equipmentId, createdBy: userId, status: 'IN_PROGRESS', startedAt: now, note }, select: ticketSelect });
+          await tx.equipment.update({ where: { id: equipmentId }, data: { status: 'MAINTENANCE' } });
+          await audit(tx, { userId, action: 'MAINTENANCE_STARTED', entityType: 'maintenance_ticket', entityId: t.id, after: { incidentId, equipmentId, note } });
+          return t;
+        })
+        .catch((err) => {
+          if (isUniqueViolation(err)) return null;
+          throw err;
+        }),
+
+    /** Ghi chú phiếu đang bảo trì. Trả null nếu phiếu đã hoàn tất. */
+    updateTicketNote: async ({ id, note }) => {
+      const { count } = await prisma.maintenanceTicket.updateMany({ where: { id, status: 'IN_PROGRESS' }, data: { note } });
+      return count ? prisma.maintenanceTicket.findUnique({ where: { id }, select: ticketSelect }) : null;
+    },
+
+    /**
+     * Hoàn tất bảo trì trong một giao dịch: phiếu sang DONE, báo hỏng sang RESOLVED, thiết bị trở lại GOOD, ghi nhật ký.
+     * Trả null nếu phiếu đã hoàn tất trước đó.
+     */
+    completeTicket: ({ id, userId, note, now }) =>
+      prisma.$transaction(async (tx) => {
+        const { count } = await tx.maintenanceTicket.updateMany({ where: { id, status: 'IN_PROGRESS' }, data: { status: 'DONE', completedAt: now, ...(note !== undefined ? { note } : {}) } });
+        if (!count) return null;
+        const t = await tx.maintenanceTicket.findUnique({ where: { id }, select: ticketSelect });
+        await tx.incidentReport.update({ where: { id: t.incidentId }, data: { status: 'RESOLVED' } });
+        await tx.equipment.update({ where: { id: t.equipmentId }, data: { status: 'GOOD' } });
+        await audit(tx, { userId, action: 'MAINTENANCE_DONE', entityType: 'maintenance_ticket', entityId: id, after: { completedAt: now.toISOString(), note: t.note, equipmentStatus: 'GOOD' } });
+        return t;
       }),
 
     /** Báo hỏng mới nhất trước, lọc theo trạng thái. Trả { items, total }. */
