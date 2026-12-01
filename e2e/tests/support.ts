@@ -115,12 +115,12 @@ export async function approveAll(request: APIRequestContext, id: string, facilit
   }
 }
 
-/** Hủy các phiếu còn nháp hoặc đang duyệt và khóa các tài khoản thử đã tạo. Phiếu đã duyệt giữ lại vì không hủy được qua API. */
+/** Hủy các phiếu thử (nháp, đang duyệt, đã duyệt mà chưa tới giờ để trả phòng) và khóa các tài khoản thử đã tạo. */
 export async function cleanupCreated(request: APIRequestContext, extraUsers: string[] = []) {
   const requester = bearer(await apiToken(request, ACCOUNTS.requester.email));
   for (const id of created.requests.splice(0)) {
     const res = await request.post(`/api/requests/${id}/cancel`, { headers: requester, data: { reason: 'Dọn dữ liệu kiểm thử' } });
-    // 409 là phiếu đã duyệt hoặc đã hủy, không hủy được nữa nên bỏ qua.
+    // 409 là phiếu đã hủy, đã bàn giao hoặc đã tới giờ, không hủy được nữa nên bỏ qua.
     if (!res.ok() && res.status() !== 409) console.warn(`Không dọn được phiếu ${id}: ${res.status()}`);
   }
   const admin = bearer(await apiToken(request, ACCOUNTS.admin.email));

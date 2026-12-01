@@ -86,3 +86,38 @@ test.describe('E2E-20 chỉnh luồng đợt B', () => {
     }
   });
 });
+
+// E2E-21: hủy yêu cầu đã duyệt trước giờ bắt đầu (điểm 2): bắt buộc lý do, trả phòng, báo Phòng Quản trị cơ sở vật chất.
+test.describe('E2E-21 hủy yêu cầu đã duyệt', () => {
+  test.afterAll(async ({ request }) => cleanupCreated(request));
+
+  test('người đăng ký hủy phiếu đã duyệt: phải nhập lý do, hủy xong phòng trống lại, nhân viên cơ sở vật chất nhận thông báo', async ({ page, request }) => {
+    const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+    const r = await createRequest(request, { purpose: `Hủy đã duyệt ${runTag()}`, daysAhead: farDay(), hour: 10, room: 'C.03.01' });
+    await approveAll(request, r.id, facility);
+    const free = async () => {
+      const q = new URLSearchParams({ from: r.startAt, to: r.endAt, capacity: '30', pageSize: '100' });
+      const items = (await (await request.get(`/api/rooms/available?${q}`, { headers: auth(await apiToken(request, ACCOUNTS.requester.email)) })).json()).items;
+      return items.some((x: { code: string }) => x.code === 'C.03.01');
+    };
+    expect(await free()).toBe(false);
+
+    await loginAs(page, request, ACCOUNTS.requester.email, `/requests/${r.id}`);
+    await page.getByRole('button', { name: 'Hủy yêu cầu' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('phòng được trả lại lịch trống');
+    await dialog.getByRole('button', { name: 'Hủy yêu cầu' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('Nhập lý do hủy yêu cầu đã duyệt');
+    await dialog.getByLabel('Lý do hủy').fill('Hoãn hoạt động sang học kỳ sau');
+    await dialog.getByRole('button', { name: 'Hủy yêu cầu' }).click();
+    await expect(page.getByText(`Đã hủy yêu cầu ${r.code}`)).toBeVisible();
+    await expect(page.getByText('Lý do hủy: Hoãn hoạt động sang học kỳ sau')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hủy yêu cầu' })).toHaveCount(0);
+    expect(await free()).toBe(true);
+
+    await loginAs(page, request, ACCOUNTS.facility.email, '/notifications');
+    const item = page.locator('.notice').filter({ hasText: r.code }).first();
+    await expect(item).toContainText('Yêu cầu đã duyệt bị hủy');
+    await expect(item).toContainText('Lý do: Hoãn hoạt động sang học kỳ sau');
+  });
+});
