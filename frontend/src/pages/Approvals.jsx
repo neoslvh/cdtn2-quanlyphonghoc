@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Descriptions, Drawer, Input, Modal, Segmented, Table, Tag, message } from 'antd';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
-import { ConflictAlert, StepsView, fmtRange, pendingOrg } from '../components';
+import { CompetingAlert, ConflictAlert, StepsView, fmtRange, pendingOrg } from '../components';
 import { EQUIPMENT, REQUEST_STATUS } from '../constants';
 
 // Kiểm tra trước khi xác nhận (WF-07): phòng còn trống trong khung giờ, sức chứa, quy mô từ 200 người.
@@ -54,6 +54,16 @@ export default function Approvals() {
   const [reasonError, setReasonError] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const [competing, setCompeting] = useState([]);
+
+  // Phiếu khác đang chờ duyệt cùng phòng, trùng giờ với phiếu đang xem (lấy từ chi tiết phiếu). Lỗi thì bỏ qua vì chỉ để tham khảo.
+  useEffect(() => {
+    setCompeting([]);
+    if (!active) return undefined;
+    let ignore = false;
+    api(`/requests/${active.id}`).then((d) => { if (!ignore) setCompeting(d.request.competing || []); }).catch(() => {});
+    return () => { ignore = true; };
+  }, [active]);
 
   const latest = useRef(0);
   // Chỉ lần gọi mới nhất được ghi vào bảng, phản hồi cũ đến muộn bị bỏ.
@@ -142,6 +152,7 @@ export default function Approvals() {
             {actionError && (actionError.code === 'ROOM_CONFLICT' ? <ConflictAlert error={actionError} /> : <Alert type="error" showIcon title={actionError.message} style={{ marginBottom: 16 }} />)}
             <p><Tag color="gold">Đang chờ {pendingOrg(active.steps)}</Tag>{isLast(active) && <Tag>Bước cuối</Tag>}</p>
             <PreCheck r={active} />
+            <CompetingAlert items={competing} forApprover />
             <Descriptions column={1} size="small" bordered>
               <Descriptions.Item label="Người đề xuất">{active.requesterName}</Descriptions.Item>
               <Descriptions.Item label="Đơn vị đăng ký">{active.organizationName}</Descriptions.Item>

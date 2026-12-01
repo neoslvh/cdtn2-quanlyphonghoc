@@ -205,6 +205,16 @@ describe('duyệt yêu cầu', () => {
     await fails(call('POST', `/requests/${r.id}/approve`, {}), 409, 'INVALID_STATE');
   });
 
+  test('hai phiếu chờ duyệt cùng phòng giao giờ thấy nhau trong competing, phiếu đã duyệt thì không còn', async () => {
+    const a = await pending(81);
+    const b = await pending(81);
+    expect(b.competing.map((x) => x.id)).toEqual([a.id]);
+    expect((await call('GET', `/requests/${a.id}`)).request.competing.map((x) => x.id)).toEqual([b.id]);
+    await call('POST', `/requests/${a.id}/approve`, {});
+    await call('POST', `/requests/${a.id}/approve`, {});
+    expect((await call('GET', `/requests/${a.id}`)).request.competing).toBeUndefined();
+  });
+
   test('từ chối bắt buộc có lý do, phiếu thành Từ chối và các bước sau bị hủy', async () => {
     const r = await pending(81);
     const err = await fails(call('POST', `/requests/${r.id}/reject`, { reason: '  ' }), 400, 'VALIDATION_ERROR');

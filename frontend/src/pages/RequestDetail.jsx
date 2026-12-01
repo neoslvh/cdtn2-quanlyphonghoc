@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Descriptions, Input, Modal, Spin, Tag, message } from 'antd';
 import { api, apiBlob } from '../api';
-import { ConflictAlert, StepsView, fmtRange } from '../components';
+import { CompetingAlert, ConflictAlert, StepsView, fmtRange } from '../components';
 import { EQUIPMENT, REQUEST_STATUS } from '../constants';
 import { useAuth } from '../auth';
 import RequestUsage from './RequestUsage';
@@ -89,6 +89,7 @@ export default function RequestDetail() {
       <div className="app-content">
         {error && (error.code === 'ROOM_CONFLICT' ? <ConflictAlert error={error} /> : <Alert type="error" showIcon title={error.message} style={{ marginBottom: 16 }} />)}
         {r.cancelReason && <Alert type="warning" showIcon title={`Lý do hủy: ${r.cancelReason}`} style={{ marginBottom: 16 }} />}
+        <CompetingAlert items={r.competing} forApprover={user.role === 'APPROVER'} />
         <div className="panel">
           <h2>Thông tin yêu cầu</h2>
           <Descriptions column={{ xs: 1, md: 2 }} size="small" bordered>

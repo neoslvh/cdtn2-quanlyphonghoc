@@ -119,6 +119,12 @@ function validateRequest(b) {
   if (details.length) throw bad(details);
 }
 
+// Phiếu khác đang chờ duyệt cùng phòng, giao khung giờ với phiếu r (giống máy chủ thật).
+const withCompeting = (r) =>
+  r.status !== 'PENDING'
+    ? r
+    : { ...r, competing: requests.filter((x) => x.id !== r.id && x.status === 'PENDING' && x.room.code === r.room.code && overlap(x.startAt, x.endAt, r.startAt, r.endAt)).map((x) => ({ id: x.id, code: x.code, startAt: x.startAt, endAt: x.endAt })) };
+
 const findRequest = (id) => {
   const r = requests.find((x) => x.id === id);
   if (!r) throw new ApiError(404, 'NOT_FOUND', 'Không tìm thấy yêu cầu.');
@@ -346,7 +352,7 @@ const routes = [
     return { request: saveRequest(r, b) };
   }),
   route('GET', '/requests', (m, q) => paginate(requests.filter((r) => !q.get('status') || r.status === q.get('status')).slice().reverse(), q)),
-  route('GET', '/requests/([^/]+)', (m) => ({ request: findRequest(m[1]) })),
+  route('GET', '/requests/([^/]+)', (m) => ({ request: withCompeting(findRequest(m[1])) })),
   route('POST', '/requests/([^/]+)/cancel', (m, q, b) => {
     const r = findRequest(m[1]);
     if (!['DRAFT', 'PENDING'].includes(r.status)) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
@@ -389,7 +395,7 @@ const routes = [
   route('GET', '/approvals', (m, q) => paginate(requests.filter((r) => (q.get('scope') === 'handled' ? r.steps.some((s) => ['APPROVED', 'REJECTED'].includes(s.status)) : r.status === 'PENDING')), q)),
   route('POST', '/requests/([^/]+)/approve', (m, q, b) => ({ request: approveRequest(findRequest(m[1]), b) })),
   route('POST', '/requests/([^/]+)/reject', (m, q, b) => ({ request: rejectRequest(findRequest(m[1]), b) })),
-  route('POST', '/requests/([^/]+)/submit', (m) => ({ request: submitRequest(findRequest(m[1])) })),
+  route('POST', '/requests/([^/]+)/submit', (m) => ({ request: withCompeting(submitRequest(findRequest(m[1]))) })),
   route('POST', '/class-schedule/imports', (m, q, b) => createImport(b)),
   route('GET', '/class-schedule/imports', (m, q) => paginate(importBatches.map(({ sessions, ...b }) => b), q)),
   route('GET', '/class-schedule/imports/([^/]+)', (m) => previewOf(findBatch(m[1]))),
