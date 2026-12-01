@@ -1,7 +1,7 @@
 const request = require('supertest');
 const { createApp } = require('../../src/app');
 const { fromVN } = require('../../src/timeVN');
-const { fakeDb, login, addRoom, addEquipment, fakeStorage } = require('../helpers');
+const { fakeDb, login, addRoom, addEquipment, fakeStorage, inUse } = require('../helpers');
 
 // SCRUM-25 phiếu bảo trì, SCRUM-27 báo cáo thống kê.
 const CNTT = '00000000-0000-4000-9000-0000000000a1';
@@ -19,6 +19,8 @@ async function approved(ctx, room = ctx.room, d = 9, h1 = 8, h2 = 10) {
   const body = { organizationId: CNTT, roomId: room.id, purpose: 'Thử', startAt: fromVN(2026, 11, d, h1).toISOString(), endAt: fromVN(2026, 11, d, h2).toISOString(), participantCount: 30 };
   const id = (await request(ctx.app).post('/api/requests').set(ctx.requester.auth).send(body)).body.request.id;
   ctx.db.requests.find((r) => r.id === id).status = 'APPROVED';
+  // Đã bàn giao và check-in để báo hỏng được (thứ tự sử dụng phòng).
+  inUse(ctx.db, id, { checkin: true });
   return id;
 }
 async function incident(ctx) {

@@ -490,6 +490,14 @@ function login(db, role, orgId = '00000000-0000-4000-9000-0000000000a1') {
   return { user, auth: { Authorization: `Bearer ${jwt.sign({ sub: user.id, role }, SECRET, { expiresIn: '1h' })}` } };
 }
 
+// Đưa phiếu đã duyệt vào trạng thái đang dùng phòng theo đúng thứ tự: đã bàn giao, và nếu checkin thì đã check-in.
+function inUse(db, requestId, { checkin = false, at = new Date() } = {}) {
+  const r = db.requests.find((x) => x.id === requestId);
+  r.handover = { handedOverAt: at, handedBy: { fullName: 'Nhân viên mẫu' }, conditionNote: null, handoverItems: [], returnedAt: null, returner: null, returnNote: null, returnItems: null };
+  if (checkin) r.checkin = { checkedInAt: at, result: 'SUCCESS' };
+  return r;
+}
+
 // Thêm nhanh một phòng vào cơ sở dữ liệu giả (tòa A, cơ sở 1) với thiết bị tốt theo loại.
 function addRoom(db, over = {}) {
   const n = db.rooms.length + 1;
@@ -513,4 +521,4 @@ function fakeStorage() {
   return { saved, removed, save: async (buffer, ext) => { saved.push({ size: buffer.length, ext }); return `file-${saved.length}${ext}`; }, remove: async (name) => { removed.push(name); } };
 }
 
-module.exports = { fakeDb, login, addRoom, addEquipment, fakeStorage, ORGS, SECRET };
+module.exports = { inUse, fakeDb, login, addRoom, addEquipment, fakeStorage, ORGS, SECRET };

@@ -2,7 +2,7 @@ const request = require('supertest');
 const { createApp } = require('../../src/app');
 const { createFacilityService } = require('../../src/services/facilityService');
 const { fromVN } = require('../../src/timeVN');
-const { fakeDb, login, addRoom, addEquipment, fakeStorage } = require('../helpers');
+const { fakeDb, login, addRoom, addEquipment, fakeStorage, inUse } = require('../helpers');
 
 // Các điểm chỉnh luồng đợt B: cảnh báo phiếu tranh phòng (điểm 1), nhắc nhận trả (điểm 4),
 // báo phiếu sắp dùng khi phòng hoặc thiết bị đổi tình trạng (điểm 5).
@@ -107,6 +107,7 @@ describe('điểm 5: phòng đổi tình trạng và báo hỏng trong lúc dùn
     const now = await created(ctx, ctx.requester, 8, 10, 9);
     const later = await created(ctx, ctx.other, 8, 10, 16);
     approve(ctx, now, later);
+    inUse(ctx.db, now, { checkin: true });
     ctx.clock.now = fromVN(2026, 11, 9, 8, 30);
     const res = await request(ctx.app).post('/api/incidents').set(ctx.requester.auth).field('requestId', now).field('equipmentId', ctx.pj.id).field('description', 'Không lên hình');
     expect(res.status).toBe(201);
@@ -181,5 +182,41 @@ describe('điểm 2: hủy yêu cầu đã duyệt trước giờ bắt đầu',
     const after = await cancel(ctx, handed, { reason: 'Đổi ý' });
     expect([after.status, after.body.error.message]).toEqual([409, 'Phòng đã được bàn giao nên không hủy được yêu cầu.']);
     expect(ctx.db.bookings.filter((b) => b.status === 'ACTIVE')).toHaveLength(2);
+  });
+});
+
+describe('điểm 3: thứ tự bàn giao, check-in, báo hỏng, nhận trả', () => {
+  test('chưa bàn giao thì không check-in; chưa check-in thì không báo hỏng; đã nhận trả thì không check-in hay báo hỏng nữa', async () => {
+    const ctx = setup();
+    const id = await created(ctx, ctx.requester, 8, 10);
+    ctx.db.requests.find((r) => r.id === id).status = 'APPROVED';
+    const checkin = () => request(ctx.app).post(`/api/requests/${id}/checkin`).set(ctx.requester.auth).send({ qrToken: ctx.room.qrToken });
+    const report = () => request(ctx.app).post('/api/incidents').set(ctx.requester.auth).field('requestId', id).field('equipmentId', ctx.pj.id).field('description', 'Không lên hình');
+    const step = (kind) => request(ctx.app).post(`/api/requests/${id}/${kind}`).set(ctx.staff.auth).send({});
+    const msg = (res) => [res.status, res.body.error && res.body.error.message];
+
+    ctx.clock.now = fromVN(2026, 11, 9, 7, 50);
+    expect(msg(await checkin())).toEqual([409, 'Phòng chưa được bàn giao. Liên hệ nhân viên cơ sở vật chất nhận phòng rồi check-in.']);
+    expect(msg(await report())).toEqual([409, 'Cần check-in tại phòng trước khi báo hỏng thiết bị.']);
+    expect((await step('handover')).status).toBe(200);
+    expect(msg(await report())).toEqual([409, 'Cần check-in tại phòng trước khi báo hỏng thiết bị.']);
+    expect((await checkin()).status).toBe(200);
+    ctx.clock.now = fromVN(2026, 11, 9, 8, 30);
+    expect((await report()).status).toBe(201);
+    expect((await step('return')).status).toBe(200);
+    ctx.pj.status = 'GOOD';
+    expect(msg(await report())).toEqual([409, 'Phòng đã nhận trả nên không báo hỏng được nữa.']);
+  });
+
+  test('nhận trả không bắt buộc check-in (người đăng ký không đến); đã nhận trả thì không check-in được', async () => {
+    const ctx = setup();
+    const id = await created(ctx, ctx.requester, 8, 10);
+    ctx.db.requests.find((r) => r.id === id).status = 'APPROVED';
+    ctx.clock.now = fromVN(2026, 11, 9, 7, 50);
+    expect((await request(ctx.app).post(`/api/requests/${id}/handover`).set(ctx.staff.auth).send({})).status).toBe(200);
+    const back = await request(ctx.app).post(`/api/requests/${id}/return`).set(ctx.staff.auth).send({ conditionNote: 'Không ai đến nhận phòng' });
+    expect([back.status, back.body.request.checkin]).toEqual([200, null]);
+    const late = await request(ctx.app).post(`/api/requests/${id}/checkin`).set(ctx.requester.auth).send({ qrToken: ctx.room.qrToken });
+    expect([late.status, late.body.error.message]).toEqual([409, 'Phòng đã nhận trả nên không check-in được nữa.']);
   });
 });

@@ -2,7 +2,7 @@ const request = require('supertest');
 const { createApp } = require('../../src/app');
 const { qrSvg, tokenOf } = require('../../src/qr');
 const { fromVN } = require('../../src/timeVN');
-const { fakeDb, login, addRoom, addEquipment, fakeStorage } = require('../helpers');
+const { fakeDb, login, addRoom, addEquipment, fakeStorage, inUse } = require('../helpers');
 
 // SCRUM-10 mã QR, SCRUM-23 check-in, SCRUM-24 báo hỏng.
 const CNTT = '00000000-0000-4000-9000-0000000000a1';
@@ -22,10 +22,12 @@ function setup() {
   return { db, app, room, other, pj, otherEq, clock, storage, requester: login(db, 'REQUESTER'), stranger: login(db, 'REQUESTER'), staff: login(db, 'FACILITY_STAFF'), admin: login(db, 'ADMIN') };
 }
 // Phiếu đã duyệt 08:00 đến 10:00 ngày 9/11/2026 ở phòng A.10.01.
-async function approved(ctx, status = 'APPROVED') {
+// stage: 'handover' là đã bàn giao (đủ điều kiện check-in), 'checkin' là đã check-in (đủ điều kiện báo hỏng), null là chưa gì.
+async function approved(ctx, status = 'APPROVED', stage = 'handover') {
   const body = { organizationId: CNTT, roomId: ctx.room.id, purpose: 'Thử', startAt: fromVN(2026, 11, 9, 8).toISOString(), endAt: fromVN(2026, 11, 9, 10).toISOString(), participantCount: 30 };
   const id = (await request(ctx.app).post('/api/requests').set(ctx.requester.auth).send(body)).body.request.id;
   ctx.db.requests.find((r) => r.id === id).status = status;
+  if (status === 'APPROVED' && stage) inUse(ctx.db, id, { checkin: stage === 'checkin' });
   return id;
 }
 
@@ -163,7 +165,7 @@ describe('SCRUM-24: báo hỏng thiết bị', () => {
 
   test('gửi báo hỏng kèm ảnh: thiết bị chuyển BROKEN, liên kết người báo, phòng, thời điểm; nhân viên thấy trong danh sách', async () => {
     const ctx = setup();
-    const id = await approved(ctx);
+    const id = await approved(ctx, 'APPROVED', 'checkin');
     ctx.clock.now = fromVN(2026, 11, 9, 8, 30);
     const res = await report(ctx, { requestId: id, equipmentId: ctx.pj.id, description: '  Máy chiếu không lên hình  ' }, { buffer: PNG, name: 'anh.png' });
     expect(res.status).toBe(201);
@@ -183,7 +185,7 @@ describe('SCRUM-24: báo hỏng thiết bị', () => {
 
   test('ảnh là tùy chọn; mô tả bắt buộc; thiết bị phải thuộc phòng của phiếu', async () => {
     const ctx = setup();
-    const id = await approved(ctx);
+    const id = await approved(ctx, 'APPROVED', 'checkin');
     ctx.clock.now = fromVN(2026, 11, 9, 9);
     const noImg = await report(ctx, { requestId: id, equipmentId: ctx.pj.id, description: 'Hỏng' });
     expect([noImg.status, noImg.body.incident.imageName]).toEqual([201, null]);
@@ -196,7 +198,7 @@ describe('SCRUM-24: báo hỏng thiết bị', () => {
 
   test('ảnh không phải PNG hoặc JPG thật bị từ chối và không lưu tệp', async () => {
     const ctx = setup();
-    const id = await approved(ctx);
+    const id = await approved(ctx, 'APPROVED', 'checkin');
     ctx.clock.now = fromVN(2026, 11, 9, 9);
     for (const file of [{ buffer: Buffer.from('GIF89a'), name: 'anh.gif' }, { buffer: Buffer.from('MZ fake'), name: 'anh.png' }]) {
       const res = await report(ctx, { requestId: id, equipmentId: ctx.pj.id, description: 'Hỏng' }, file);
@@ -211,14 +213,14 @@ describe('SCRUM-24: báo hỏng thiết bị', () => {
     ctx.clock.now = fromVN(2026, 11, 9, 9);
     const pending = await approved(ctx, 'PENDING');
     expect((await report(ctx, { requestId: pending, equipmentId: ctx.pj.id, description: 'Hỏng' })).status).toBe(409);
-    const id = await approved(ctx);
+    const id = await approved(ctx, 'APPROVED', 'checkin');
     expect((await report(ctx, { requestId: id, equipmentId: ctx.pj.id, description: 'Hỏng' }, null, ctx.stranger)).status).toBe(404);
     expect((await report(ctx, { requestId: id, equipmentId: ctx.pj.id, description: 'Hỏng' }, null, ctx.staff)).status).toBe(403);
   });
 
   test('chỉ báo hỏng trong thời gian dùng phòng', async () => {
     const ctx = setup();
-    const id = await approved(ctx);
+    const id = await approved(ctx, 'APPROVED', 'checkin');
     for (const t of [fromVN(2026, 11, 9, 7, 44), fromVN(2026, 11, 9, 10, 1)]) {
       ctx.clock.now = t;
       const res = await report(ctx, { requestId: id, equipmentId: ctx.pj.id, description: 'Hỏng' });
@@ -229,7 +231,7 @@ describe('SCRUM-24: báo hỏng thiết bị', () => {
 
   test('thiết bị đã báo hỏng hoặc đang bảo trì thì không báo lại, giữ nguyên trạng thái', async () => {
     const ctx = setup();
-    const id = await approved(ctx);
+    const id = await approved(ctx, 'APPROVED', 'checkin');
     ctx.clock.now = fromVN(2026, 11, 9, 9);
     expect((await report(ctx, { requestId: id, equipmentId: ctx.pj.id, description: 'Hỏng' })).status).toBe(201);
     const again = await report(ctx, { requestId: id, equipmentId: ctx.pj.id, description: 'Vẫn hỏng' }, { buffer: PNG, name: 'a.png' });
@@ -243,7 +245,7 @@ describe('SCRUM-24: báo hỏng thiết bị', () => {
 
   test('thiết bị bị người khác báo hỏng giữa lúc kiểm tra và lúc ghi: trả 409 và xóa ảnh vừa lưu', async () => {
     const ctx = setup();
-    const id = await approved(ctx);
+    const id = await approved(ctx, 'APPROVED', 'checkin');
     ctx.clock.now = fromVN(2026, 11, 9, 9);
     // Lúc kiểm tra thiết bị còn Tốt, nhưng trước khi ghi đã có báo hỏng khác chuyển sang BROKEN.
     const find = ctx.db.findEquipment;

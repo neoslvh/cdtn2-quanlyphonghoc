@@ -42,6 +42,9 @@ maybe('bảo trì và báo cáo trên PostgreSQL thật', () => {
     const r = await requests.create(requester, { organizationId: requester.organization.id, roomId: room.id, purpose: tag, startAt: fromVN(2037, 3, d, h1).toISOString(), endAt: fromVN(2037, 3, d, h2).toISOString(), participantCount: 20 });
     await prisma.usageRequest.update({ where: { id: r.id }, data: { status: 'APPROVED' } });
     await prisma.roomBooking.create({ data: { requestId: r.id, roomId: room.id, startAt: fromVN(2037, 3, d, h1), endAt: fromVN(2037, 3, d, h2), status: 'ACTIVE' } });
+    // Đã bàn giao và check-in để báo hỏng được theo thứ tự sử dụng phòng.
+    await prisma.usageHandover.create({ data: { requestId: r.id, handedOverBy: staff.id, handedOverAt: fromVN(2037, 3, d, h1) } });
+    await prisma.checkin.create({ data: { requestId: r.id, userId: requester.id, roomId: room.id, checkedInAt: fromVN(2037, 3, d, h1), result: 'SUCCESS' } });
     return r.id;
   }
 
