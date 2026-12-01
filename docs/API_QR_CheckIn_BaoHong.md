@@ -18,6 +18,8 @@ GET /rooms/{id} trả thêm `room.equipmentItems` là danh sách thiết bị c�
 
 ## 2. Check-in bằng QR (SCRUM-23)
 
+Thứ tự sử dụng phòng: nhân viên cơ sở vật chất bàn giao (mục 4), người đăng ký check-in, báo hỏng nếu có sự cố (mục 3), nhân viên nhận trả. Máy chủ bắt thứ tự này: check-in cần đã bàn giao và chưa nhận trả, báo hỏng cần đã check-in và chưa nhận trả. Nhận trả không bắt buộc check-in, để nhân viên vẫn đóng được biên bản khi người đăng ký không đến; khi đó hộp nhận trả hiện cảnh báo "Người đăng ký chưa check-in".
+
 POST /requests/{id}/checkin, quyền REQUESTER, nhận `{ qrToken }` và trả `{ request }`. `qrToken` nhận cả đường dẫn quét được từ mã QR lẫn token nhập tay.
 
 | Tình huống | Kết quả |
@@ -28,6 +30,8 @@ POST /requests/{id}/checkin, quyền REQUESTER, nhận `{ qrToken }` và trả `
 | Mã QR không phải của phòng trong phiếu (kể cả mã thiết bị) | 409 `INVALID_STATE` "Mã QR không phải của phòng {mã phòng}." |
 | Ngoài khung giờ từ 15 phút trước giờ bắt đầu đến giờ kết thúc | 409 `INVALID_STATE` "Chỉ check-in được từ {giờ} đến {giờ}." |
 | Đã check-in | 409 `INVALID_STATE` "Yêu cầu này đã check-in." |
+| Phòng chưa được bàn giao | 409 `INVALID_STATE` "Phòng chưa được bàn giao. Liên hệ nhân viên cơ sở vật chất nhận phòng rồi check-in." |
+| Phòng đã nhận trả | 409 `INVALID_STATE` "Phòng đã nhận trả nên không check-in được nữa." |
 
 Mỗi phiếu chỉ có một dòng check-in nhờ ràng buộc unique `request_id`, nên hai lần bấm cùng lúc chỉ một lần thành công. Check-in ghi nhật ký `REQUEST_CHECKED_IN`. Đối tượng `request` có thêm `checkin` là `{ checkedInAt, result }` hoặc `null`.
 
@@ -38,6 +42,7 @@ POST /incidents, quyền REQUESTER, nhận multipart gồm `requestId`, `equipme
 - Mô tả bắt buộc, tối đa 2.000 ký tự.
 - Ảnh chỉ nhận PNG hoặc JPG, kiểm cả đuôi tệp lẫn chữ ký đầu tệp (sai trả 415 `UNSUPPORTED_FILE_TYPE`), tối đa 5 MB (vượt trả 413 `FILE_TOO_LARGE`).
 - Phiếu phải là của người báo và đã duyệt (409 `INVALID_STATE` nếu chưa duyệt); thiết bị phải thuộc phòng của phiếu (400 `VALIDATION_ERROR` với `field = 'equipmentId'`).
+- Phải đã check-in và phòng chưa nhận trả: chưa check-in trả 409 `INVALID_STATE` "Cần check-in tại phòng trước khi báo hỏng thiết bị.", đã nhận trả trả 409 "Phòng đã nhận trả nên không báo hỏng được nữa.". Trang chi tiết phiếu chỉ hiện nút Báo hỏng thiết bị trong khoảng này.
 - Chỉ báo hỏng trong thời gian dùng phòng, cùng khung giờ với check-in (409 `INVALID_STATE` "Chỉ báo hỏng được trong thời gian sử dụng phòng, từ {giờ} đến {giờ}.").
 - Chỉ thiết bị đang `GOOD`: thiết bị đã báo hỏng hoặc đang bảo trì trả 409 `INVALID_STATE`, không tạo báo hỏng trùng và không đổi sai trạng thái bảo trì.
 - Tạo báo hỏng ở trạng thái `OPEN`, chuyển thiết bị sang `BROKEN` và ghi nhật ký `INCIDENT_REPORTED` trong cùng một giao dịch. Thiết bị chỉ được đổi khi còn `GOOD` (cập nhật có điều kiện), nên hai người báo cùng lúc thì một người nhận 409. Bị từ chối hoặc lưu cơ sở dữ liệu thất bại thì xóa ảnh đã lưu.
