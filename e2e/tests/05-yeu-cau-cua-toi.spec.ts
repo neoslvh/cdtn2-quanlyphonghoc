@@ -87,10 +87,12 @@ test.describe('E2E-07 yêu cầu của tôi (PB-09, PB-10)', () => {
     await expect(page.getByRole('button', { name: 'Hủy yêu cầu' })).toHaveCount(0);
   });
 
-  test('người duyệt không vào được chi tiết yêu cầu và không có mục Yêu cầu của tôi', async ({ page, request }) => {
+  test('người duyệt không xem được phiếu chưa có bước của đơn vị mình và không có mục Yêu cầu của tôi', async ({ page, request }) => {
     const r = await newDraft(request, `Riêng tư ${runTag()}`, 44, 7);
     await loginAs(page, request, ACCOUNTS.approver.email, `/requests/${r.id}`);
-    await expect(page).toHaveURL(/\/$/);
+    // Phiếu nháp chưa có chuỗi duyệt nên máy chủ trả 404 như phiếu không tồn tại; nút quay về dẫn tới trang duyệt.
+    await expect(page.getByText('Không tìm thấy yêu cầu.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Về danh sách' })).toHaveAttribute('href', '/approvals');
     await expect(page.getByRole('link', { name: 'Yêu cầu của tôi' })).toHaveCount(0);
   });
 

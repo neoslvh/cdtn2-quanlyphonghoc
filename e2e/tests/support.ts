@@ -102,7 +102,7 @@ const extraApprovers: Record<string, string> = {};
  * Trung tâm Hỗ trợ Sinh viên thay Phòng Đào tạo (SCRUM-17). facilityEmail là tài khoản duyệt của Phòng Quản trị cơ sở vật chất.
  */
 export async function approveAll(request: APIRequestContext, id: string, facilityEmail: string) {
-  const known: Record<string, string> = { 'Phòng Đào tạo': ACCOUNTS.approver.email, 'Phòng Quản trị cơ sở vật chất': facilityEmail };
+  const known: Record<string, string> = { 'Phòng Đào tạo': ACCOUNTS.approver.email, 'Trung tâm Hỗ trợ Sinh viên': 'tthtsv@qlphong.local', 'Phòng Quản trị cơ sở vật chất': facilityEmail };
   const requester = bearer(await apiToken(request, ACCOUNTS.requester.email));
   for (;;) {
     const r = (await (await request.get(`/api/requests/${id}`, { headers: requester })).json()).request;

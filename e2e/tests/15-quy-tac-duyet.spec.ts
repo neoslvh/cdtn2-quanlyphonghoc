@@ -46,6 +46,8 @@ test.describe('E2E-18 quy tắc duyệt', () => {
     await loginAs(page, request, ACCOUNTS.admin.email, '/admin/approval-rules');
     await page.getByRole('switch', { name: 'Bật quy tắc TTHTSV_BUOI_TOI' }).click();
     await expect(page.getByRole('switch', { name: 'Bật quy tắc TTHTSV_BUOI_TOI' })).not.toBeChecked();
+    // Danh sách tải lại sau khi bật tắt nên cảnh báo khoảng giờ không còn quy tắc khung giờ nào phủ hiện ngay.
+    await expect(page.getByText('Chưa có quy tắc khung giờ nào phủ 18:00 đến 21:30')).toBeVisible();
     const r = await createRequest(request, { purpose: `Tắt buổi tối ${runTag()}`, daysAhead: farDay(), hour: 19, room: 'B.05.04' });
     expect(r.steps.map((s) => s.organizationName)).toEqual(['Phòng Quản trị cơ sở vật chất']);
   });
