@@ -79,6 +79,16 @@ function createRequestRepo(prisma) {
       return { items: rows.map(flatRequest), total };
     },
 
+    /** Phiếu có bước của đơn vị đã đồng ý hoặc từ chối, mới gửi trước. Trả { items, total }. */
+    listHandledApprovals: async ({ orgId, page, pageSize }) => {
+      const where = { steps: { some: { approverOrgId: orgId, status: { in: ['APPROVED', 'REJECTED'] } } } };
+      const [rows, total] = await Promise.all([
+        prisma.usageRequest.findMany({ where, include, orderBy: { submittedAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+        prisma.usageRequest.count({ where }),
+      ]);
+      return { items: rows.map(flatRequest), total };
+    },
+
     /**
      * BR-07: chuyển các yêu cầu PENDING đã đến giờ bắt đầu sang EXPIRED trong một giao dịch, hủy các bước còn chờ,
      * gửi thông báo cho người đăng ký và ghi nhật ký (người thực hiện là hệ thống). Một lệnh UPDATE ... RETURNING có điều kiện

@@ -25,6 +25,12 @@ function createApprovalService({ repo, availability, clock = () => new Date() })
       return { items: items.map(toRequest), total };
     },
 
+    /** Phiếu đơn vị của người duyệt đã đồng ý hoặc từ chối, để xem lại. Trả { items, total }. */
+    async listHandled(user, paging) {
+      const { items, total } = await repo.listHandledApprovals({ orgId: user.organizationId, ...paging });
+      return { items: items.map(toRequest), total };
+    },
+
     /**
      * Đồng ý bước hiện tại. Ở bước cuối, kiểm tra lại phòng, lịch học chính khóa và lượt đặt đã duyệt rồi mới tạo
      * lượt đặt; nếu trùng thì không cho duyệt (SCRUM-13). Lỗi: NOT_FOUND, FORBIDDEN, INVALID_STATE, ROOM_UNAVAILABLE, ROOM_CONFLICT.

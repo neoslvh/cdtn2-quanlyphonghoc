@@ -19,9 +19,9 @@ function requestRoutes({ service, guards }) {
     res.json({ items, ...paging, total });
   });
 
-  router.get('/requests/:id', requireAuth, requireRole('REQUESTER', 'ADMIN', 'FACILITY_STAFF'), async (req, res) => res.json({ request: await service.get(req.user, req.params.id) }));
+  router.get('/requests/:id', requireAuth, requireRole('REQUESTER', 'ADMIN', 'FACILITY_STAFF', 'APPROVER'), async (req, res) => res.json({ request: await service.get(req.user, req.params.id) }));
 
-  router.get('/requests/:id/pdf', requireAuth, requireRole('REQUESTER', 'ADMIN', 'FACILITY_STAFF'), async (req, res) => {
+  router.get('/requests/:id/pdf', requireAuth, requireRole('REQUESTER', 'ADMIN', 'FACILITY_STAFF', 'APPROVER'), async (req, res) => {
     const { fileName, buffer } = await service.pdf(req.user, req.params.id);
     res.type('application/pdf').attachment(fileName).set('Cache-Control', 'no-store').send(buffer);
   });

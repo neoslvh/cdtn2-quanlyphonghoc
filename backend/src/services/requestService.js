@@ -130,7 +130,9 @@ function createRequestService({ repo, availability, storage, clock = () => new D
     async get(user, id) {
       const r = isUuid(id) ? await repo.findRequest(id) : null;
       const canSeeAll = ['ADMIN', 'FACILITY_STAFF'].includes(user.role);
-      if (!r || (!canSeeAll && r.requesterId !== user.id)) throw notFound();
+      // Người duyệt xem được phiếu có bước của đơn vị mình (đang chờ, đã xử lý hay đã hủy theo).
+      const viaOrg = user.role === 'APPROVER' && r && r.steps.some((s) => s.approverOrgId === user.organizationId);
+      if (!r || (!canSeeAll && !viaOrg && r.requesterId !== user.id)) throw notFound();
       return toRequest(r);
     },
 

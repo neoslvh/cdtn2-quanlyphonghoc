@@ -1,5 +1,6 @@
 const { ApiError, isUniqueViolation } = require('../errors');
 const { isUuid, validation } = require('../http');
+const { uncoveredWindows } = require('../approvalChain');
 
 // Tầng service: cấu hình quy tắc duyệt (FR-16, SCRUM-21). Phiếu gửi sau khi lưu dùng quy tắc mới; phiếu đã gửi giữ
 // nguyên chuỗi duyệt đã sinh. Mọi thay đổi ghi nhật ký.
@@ -54,8 +55,10 @@ function createApprovalRuleService({ repo }) {
   }
 
   return {
+    /** Quy tắc theo ưu tiên, kèm các khung giờ từ 07:00 đến 21:30 chưa có quy tắc khung giờ nào phủ. */
     async list() {
-      return (await repo.listApprovalRules()).map(toRule);
+      const rules = await repo.listApprovalRules();
+      return { items: rules.map(toRule), uncovered: uncoveredWindows(rules) };
     },
 
     /** Thêm quy tắc. Lỗi: VALIDATION_ERROR khi dữ liệu sai, mã trùng, đơn vị không hợp lệ. */
