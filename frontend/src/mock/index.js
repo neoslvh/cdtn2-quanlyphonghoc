@@ -355,9 +355,15 @@ const routes = [
   route('GET', '/requests/([^/]+)', (m) => ({ request: withCompeting(findRequest(m[1])) })),
   route('POST', '/requests/([^/]+)/cancel', (m, q, b) => {
     const r = findRequest(m[1]);
-    if (!['DRAFT', 'PENDING'].includes(r.status)) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
+    const given = (b && String(b.reason || '').trim()) || '';
+    // Phiếu đã duyệt hủy được trước giờ bắt đầu khi chưa bàn giao, bắt buộc lý do (giống máy chủ thật).
+    if (r.status === 'APPROVED') {
+      if (r.handover) throw new ApiError(409, 'INVALID_STATE', 'Phòng đã được bàn giao nên không hủy được yêu cầu.');
+      if (!dayjs().isBefore(r.startAt)) throw new ApiError(409, 'INVALID_STATE', 'Chỉ hủy được yêu cầu đã duyệt trước giờ bắt đầu sử dụng.');
+      if (!given) throw new ApiError(400, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ.', [{ field: 'reason', message: 'Nhập lý do hủy yêu cầu đã duyệt.' }]);
+    } else if (!['DRAFT', 'PENDING'].includes(r.status)) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
     r.status = 'CANCELLED';
-    r.cancelReason = (b && String(b.reason || '').trim()) || 'Người đăng ký hủy yêu cầu';
+    r.cancelReason = given || 'Người đăng ký hủy yêu cầu';
     r.steps = r.steps.map((s) => (['PENDING', 'WAITING'].includes(s.status) ? { ...s, status: 'CANCELLED' } : s));
     return { request: r };
   }),

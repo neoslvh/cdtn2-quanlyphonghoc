@@ -215,6 +215,17 @@ describe('duyệt yêu cầu', () => {
     expect((await call('GET', `/requests/${a.id}`)).request.competing).toBeUndefined();
   });
 
+  test('hủy phiếu đã duyệt trước giờ bắt đầu: bắt buộc lý do, hủy xong phòng trống lại', async () => {
+    const r = await pending(82);
+    await call('POST', `/requests/${r.id}/approve`, {});
+    await call('POST', `/requests/${r.id}/approve`, {});
+    const err = await fails(call('POST', `/requests/${r.id}/cancel`, { reason: ' ' }), 400, 'VALIDATION_ERROR');
+    expect(err.details[0].field).toBe('reason');
+    const { request } = await call('POST', `/requests/${r.id}/cancel`, { reason: 'Hoãn' });
+    expect(request).toMatchObject({ status: 'CANCELLED', cancelReason: 'Hoãn' });
+    await fails(call('POST', `/requests/${r.id}/cancel`, { reason: 'Hoãn' }), 409, 'INVALID_STATE');
+  });
+
   test('từ chối bắt buộc có lý do, phiếu thành Từ chối và các bước sau bị hủy', async () => {
     const r = await pending(81);
     const err = await fails(call('POST', `/requests/${r.id}/reject`, { reason: '  ' }), 400, 'VALIDATION_ERROR');
