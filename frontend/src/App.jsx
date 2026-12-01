@@ -52,7 +52,7 @@ export default function App() {
           <Route path="approvals" element={<Protected roles={['APPROVER']}><Approvals /></Protected>} />
           <Route path="requests" element={<Protected roles={['REQUESTER', 'ADMIN']}><MyRequests /></Protected>} />
           <Route path="requests/new" element={<Protected roles={['REQUESTER']}><RequestForm /></Protected>} />
-          <Route path="requests/:id" element={<Protected roles={['REQUESTER', 'ADMIN', 'FACILITY_STAFF']}><RequestDetail /></Protected>} />
+          <Route path="requests/:id" element={<Protected roles={['REQUESTER', 'ADMIN', 'FACILITY_STAFF', 'APPROVER']}><RequestDetail /></Protected>} />
           <Route path="requests/:id/edit" element={<Protected roles={['REQUESTER']}><RequestForm /></Protected>} />
           <Route path="class-schedule" element={<Protected allow={canManageSchedule}><ClassSchedule /></Protected>} />
           <Route path="admin/audit" element={<Protected roles={['ADMIN']}><AuditLog /></Protected>} />

@@ -28,6 +28,12 @@ async function approved(day = 20) {
   await call('POST', `/requests/${request.id}/approve`, {});
   return (await call('POST', `/requests/${request.id}/approve`, {})).request;
 }
+// Đưa phiếu vào lúc đang dùng phòng theo đúng thứ tự: bàn giao, tới giờ, check-in bằng QR của phòng D.02.01.
+async function inUse(r) {
+  await call('POST', `/requests/${r.id}/handover`, {});
+  vi.setSystemTime(dayjs(r.startAt).add(10, 'minute').toDate());
+  return (await call('POST', `/requests/${r.id}/checkin`, { qrToken: 'qr-room-D.02.01' })).request;
+}
 
 describe('thiết bị và QR', () => {
   test('danh sách lọc theo phòng, loại, tình trạng; thêm trùng mã báo lỗi theo trường', async () => {
@@ -67,6 +73,8 @@ describe('lịch phòng, check-in, bàn giao', () => {
 
   test('check-in sai phòng hoặc sai giờ báo INVALID_STATE, đúng phòng đúng giờ thì thành công một lần', async () => {
     const r = await approved();
+    expect((await fails(call('POST', `/requests/${r.id}/checkin`, { qrToken: 'qr-room-D.02.01' }), 409, 'INVALID_STATE')).message).toBe('Phòng chưa được bàn giao. Liên hệ nhân viên cơ sở vật chất nhận phòng rồi check-in.');
+    await call('POST', `/requests/${r.id}/handover`, {});
     await fails(call('POST', `/requests/${r.id}/checkin`, { qrToken: 'qr-room-A.10.01' }), 409, 'INVALID_STATE');
     await fails(call('POST', `/requests/${r.id}/checkin`, { qrToken: 'qr-room-D.02.01' }), 409, 'INVALID_STATE'); // chưa tới giờ
     vi.setSystemTime(dayjs(r.startAt).add(10, 'minute').toDate());
@@ -91,6 +99,10 @@ describe('báo hỏng và bảo trì', () => {
     const r = await approved();
     const { room } = await call('GET', '/rooms/room-d0201');
     const eq = room.equipmentItems[0];
+    const early = new FormData();
+    Object.entries({ requestId: r.id, equipmentId: eq.id, description: 'Hỏng' }).forEach(([k, v]) => early.append(k, v));
+    expect((await fails(call('POST', '/incidents', early), 409, 'INVALID_STATE')).message).toBe('Cần check-in tại phòng trước khi báo hỏng thiết bị.');
+    await inUse(r);
     const fd = new FormData();
     fd.append('requestId', r.id);
     fd.append('equipmentId', eq.id);
@@ -108,6 +120,7 @@ describe('báo hỏng và bảo trì', () => {
 
   test('báo hỏng thiếu mô tả, thiết bị không thuộc phòng, ảnh sai định dạng đều bị từ chối', async () => {
     const r = await approved();
+    await inUse(r);
     const other = (await call('GET', '/equipment?roomId=room-a1001')).items[0];
     const form = (over) => {
       const fd = new FormData();
@@ -128,6 +141,15 @@ describe('quy tắc duyệt và báo cáo', () => {
     await fails(call('POST', '/approval-rules', { code: 'MOI', name: 'Mới', priority: 5, targetOrgId: 'o1', condition: { timeFrom: '18:00', timeTo: '07:00' } }), 400, 'VALIDATION_ERROR');
     const { rule } = await call('PATCH', '/approval-rules/rule-3', { active: false });
     expect(rule).toMatchObject({ active: false, condition: { minParticipants: 200 } });
+  });
+
+  test('tắt quy tắc buổi tối thì danh sách báo khoảng 18:00 đến 21:30 chưa có quy tắc phủ', async () => {
+    const list = await call('GET', '/approval-rules');
+    expect(list.uncovered).toEqual([]);
+    const evening = list.items.find((x) => x.condition.timeFrom === '18:00');
+    await call('PATCH', `/approval-rules/${evening.id}`, { active: false });
+    expect((await call('GET', '/approval-rules')).uncovered).toEqual([{ from: '18:00', to: '21:30' }]);
+    await call('PATCH', `/approval-rules/${evening.id}`, { active: true });
   });
 
   test('báo cáo đếm yêu cầu theo trạng thái và giờ sử dụng phòng trong khoảng thời gian', async () => {

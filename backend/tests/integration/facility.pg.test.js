@@ -20,6 +20,7 @@ maybe('mã QR, check-in, báo hỏng trên PostgreSQL thật', () => {
   const facility = createFacilityService({ repo: db, storage, clock: () => clock.now });
   const tag = `FAC-${Date.now().toString(36).toUpperCase()}`;
   let requester;
+  let staff;
   let room;
   let other;
   let eq;
@@ -27,6 +28,7 @@ maybe('mã QR, check-in, báo hỏng trên PostgreSQL thật', () => {
 
   beforeAll(async () => {
     requester = await prisma.user.findUnique({ where: { email: 'sv01@qlphong.local' }, include: { organization: true } });
+    staff = await prisma.user.findUnique({ where: { email: 'csvc@qlphong.local' } });
     room = await prisma.room.findUnique({ where: { code: 'D.02.01' } });
     other = await prisma.room.findUnique({ where: { code: 'A.10.01' } });
     eq = await prisma.equipment.findFirst({ where: { roomId: room.id, equipmentType: 'PROJECTOR' } });
@@ -42,10 +44,13 @@ maybe('mã QR, check-in, báo hỏng trên PostgreSQL thật', () => {
     await prisma.$disconnect();
   });
 
-  // Phiếu đã duyệt 08:00 đến 10:00 ngày 1/3/2033. Bỏ qua chuỗi duyệt vì phần duyệt đã có test riêng.
-  async function approved() {
+  // Phiếu đã duyệt 08:00 đến 10:00 ngày 1/3/2033 và đã bàn giao (đủ điều kiện check-in). checkedIn thì đã check-in luôn
+  // (đủ điều kiện báo hỏng). Bỏ qua chuỗi duyệt vì phần duyệt đã có test riêng.
+  async function approved({ checkedIn = false } = {}) {
     const r = await requests.create(requester, { organizationId: requester.organization.id, roomId: room.id, purpose: tag, startAt: fromVN(2033, 3, 1, 8).toISOString(), endAt: fromVN(2033, 3, 1, 10).toISOString(), participantCount: 20 });
     await prisma.usageRequest.update({ where: { id: r.id }, data: { status: 'APPROVED' } });
+    await prisma.usageHandover.create({ data: { requestId: r.id, handedOverBy: staff.id, handedOverAt: fromVN(2033, 3, 1, 7, 45) } });
+    if (checkedIn) await prisma.checkin.create({ data: { requestId: r.id, userId: requester.id, roomId: room.id, checkedInAt: fromVN(2033, 3, 1, 8), result: 'SUCCESS' } });
     return r.id;
   }
 
@@ -71,7 +76,7 @@ maybe('mã QR, check-in, báo hỏng trên PostgreSQL thật', () => {
   });
 
   test('SCRUM-24 báo hỏng: lưu người báo, phòng, thời điểm; thiết bị chuyển BROKEN; nhân viên lọc được theo trạng thái', async () => {
-    const id = await approved();
+    const id = await approved({ checkedIn: true });
     const i = await facility.reportIncident(requester, { requestId: id, equipmentId: eq.id, description: 'Máy chiếu không lên hình' }, { originalname: 'loi.png', buffer: PNG });
     expect(i).toMatchObject({ status: 'OPEN', imageName: 'loi.png', reporterName: requester.fullName, room: { code: 'D.02.01' }, equipment: { id: eq.id } });
     const row = await prisma.incidentReport.findUnique({ where: { id: i.id } });
@@ -85,7 +90,7 @@ maybe('mã QR, check-in, báo hỏng trên PostgreSQL thật', () => {
 
   test('SCRUM-24 hai báo hỏng cùng lúc cho một thiết bị: đúng một báo hỏng được tạo, lần kia INVALID_STATE', async () => {
     await prisma.equipment.update({ where: { id: eq.id }, data: { status: 'GOOD' } });
-    const id = await approved();
+    const id = await approved({ checkedIn: true });
     const send = () => facility.reportIncident(requester, { requestId: id, equipmentId: eq.id, description: 'Cùng lúc' }, null);
     const res = await Promise.allSettled([send(), send()]);
     expect(res.map((x) => x.status).sort()).toEqual(['fulfilled', 'rejected']);

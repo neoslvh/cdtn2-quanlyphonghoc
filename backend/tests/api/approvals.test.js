@@ -141,3 +141,31 @@ describe('từ chối và phân quyền', () => {
     expect((await approve(ctx, ctx.pdt, draft)).status).toBe(409);
   });
 });
+
+describe('người duyệt xem phiếu đã qua đơn vị mình', () => {
+  test('sau khi đồng ý, phiếu nằm ở danh sách đã xử lý và người duyệt vẫn xem được chi tiết; đơn vị không có bước thì không thấy', async () => {
+    const ctx = setup();
+    const id = await submitted(ctx);
+    const handled = (who) => request(ctx.app).get('/api/approvals?scope=handled').set(who.auth);
+    const detail = (who) => request(ctx.app).get(`/api/requests/${id}`).set(who.auth);
+    expect((await handled(ctx.pdt)).body.total).toBe(0);
+    // Đang chờ Phòng Đào tạo: Phòng Đào tạo và đơn vị bước cuối xem được, Ban Giám hiệu không có bước nên không thấy.
+    expect((await detail(ctx.pdt)).status).toBe(200);
+    expect((await detail(ctx.csvc)).status).toBe(200);
+    expect((await detail(ctx.bgh)).status).toBe(404);
+
+    await approve(ctx, ctx.pdt, id);
+    const res = await handled(ctx.pdt);
+    expect(res.body).toMatchObject({ total: 1, page: 1 });
+    expect(res.body.items[0].id).toBe(id);
+    expect((await handled(ctx.csvc)).body.total).toBe(0);
+    expect((await detail(ctx.pdt)).status).toBe(200);
+  });
+
+  test('phiếu bị từ chối cũng nằm ở danh sách đã xử lý của đơn vị từ chối', async () => {
+    const ctx = setup();
+    const id = await submitted(ctx);
+    await reject(ctx, ctx.pdt, id, { reason: 'Trùng hoạt động' });
+    expect((await request(ctx.app).get('/api/approvals?scope=handled').set(ctx.pdt.auth)).body.items.map((x) => x.id)).toEqual([id]);
+  });
+});

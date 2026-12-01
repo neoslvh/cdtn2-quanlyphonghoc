@@ -10,7 +10,8 @@ const slots = new Set<string>();
 function uniqueSlot() {
   for (;;) {
     const d = workdaysAhead(120 + Math.floor(Math.random() * 1500));
-    const hour = 7 + Math.floor(Math.random() * 12);
+    // Kết thúc trước 18:00 để chuỗi duyệt luôn bắt đầu ở Phòng Đào tạo (SCRUM-17).
+    const hour = 7 + Math.floor(Math.random() * 10);
     const key = `${d.toDateString()}-${hour}`;
     if (!slots.has(key)) {
       slots.add(key);
@@ -92,6 +93,23 @@ test.describe('E2E-08 duyệt yêu cầu (PB-13, PB-08)', () => {
 
     const inbox = await (await request.get('/api/notifications', { headers: auth(await apiToken(request, ACCOUNTS.requester.email)) })).json();
     expect(inbox.items.some((n: { requestId: string; title: string }) => n.requestId === r.id && n.title.includes('đã được duyệt'))).toBe(true);
+  });
+
+  test('phiếu đã đồng ý nằm ở mục Đã xử lý, người duyệt mở được chi tiết và quay lại trang duyệt', async ({ page, request }) => {
+    const r = await submitted(request, `Đã xử lý ${runTag()}`);
+    const ok = await request.post(`/api/requests/${r.id}/approve`, { headers: auth(await apiToken(request, ACCOUNTS.approver.email)), data: {} });
+    expect(ok.status()).toBe(200);
+
+    await loginAs(page, request, ACCOUNTS.approver.email, '/approvals');
+    await page.getByText('Đã xử lý', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Đã xử lý' })).toBeVisible();
+    const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: r.code });
+    await expect(row).toContainText('Đang duyệt');
+    await row.getByRole('link', { name: 'Xem chi tiết' }).click();
+    await expect(page).toHaveURL(new RegExp(`/requests/${r.id}$`));
+    await expect(page.getByText(r.code).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Về danh sách' }).click();
+    await expect(page).toHaveURL(/\/approvals$/);
   });
 
   test('từ chối bắt buộc có lý do; từ chối xong phiếu thành Từ chối và các bước sau bị hủy', async ({ page, request }) => {

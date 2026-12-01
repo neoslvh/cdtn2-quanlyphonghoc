@@ -1,23 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Descriptions, Input, Modal, Spin, Tag, message } from 'antd';
-import { api } from '../api';
-import { ConflictAlert, StepsView, fmtRange } from '../components';
+import dayjs from 'dayjs';
+import { api, apiBlob } from '../api';
+import { CompetingAlert, ConflictAlert, StepsView, fmtRange } from '../components';
 import { EQUIPMENT, REQUEST_STATUS } from '../constants';
 import { useAuth } from '../auth';
 import RequestUsage from './RequestUsage';
 
 // Chi tiết một yêu cầu: thông tin, tiến độ duyệt và các thao tác còn được phép theo trạng thái (FR-09, SCRUM-14, SCRUM-15).
-// Nháp được sửa, gửi, hủy. Đang duyệt chỉ hủy được. Đã duyệt, từ chối hoặc đã hủy chỉ xem.
+// Nháp được sửa, gửi, hủy. Đang duyệt chỉ hủy được. Đã duyệt hủy được trước giờ bắt đầu khi chưa bàn giao, bắt buộc lý do.
+// Từ chối, hết hạn hoặc đã hủy chỉ xem.
 export default function RequestDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  // Người duyệt vào chi tiết từ trang duyệt yêu cầu nên quay về đó.
+  const back = user.role === 'APPROVER' ? '/approvals' : '/requests';
   const [r, setR] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState('');
 
   const load = useCallback(() => {
     api(`/requests/${id}`).then((d) => setR(d.request)).catch((e) => setError(e));
@@ -27,12 +32,15 @@ export default function RequestDetail() {
   if (!r) {
     return (
       <div className="app-content">
-        {error ? <Alert type="error" showIcon title={error.status === 404 ? 'Không tìm thấy yêu cầu.' : error.message} action={<Link to="/requests">Về danh sách</Link>} /> : <Spin />}
+        {error ? <Alert type="error" showIcon title={error.status === 404 ? 'Không tìm thấy yêu cầu.' : error.message} action={<Link to={back}>Về danh sách</Link>} /> : <Spin />}
       </div>
     );
   }
 
   const owner = user.role === 'REQUESTER';
+  const approved = r.status === 'APPROVED';
+  // Máy chủ kiểm tra lại giờ bắt đầu và bàn giao, nút chỉ ẩn những trường hợp chắc chắn không hủy được.
+  const canCancel = owner && (['DRAFT', 'PENDING'].includes(r.status) || (approved && !r.handover && dayjs().isBefore(r.startAt)));
   const [color, label] = REQUEST_STATUS[r.status];
 
   const submit = async () => {
@@ -47,7 +55,23 @@ export default function RequestDetail() {
       setBusy(false);
     }
   };
+  // FR-15: phiếu PDF do máy chủ dựng, có đủ thông tin và các cấp duyệt, tên tệp là mã phiếu.
+  const downloadPdf = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const url = URL.createObjectURL(await apiBlob(`/requests/${r.id}/pdf`));
+      Object.assign(document.createElement('a'), { href: url, download: `${r.code}.pdf` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
   const cancel = async () => {
+    // Hủy phiếu đã duyệt bắt buộc có lý do để Phòng Quản trị cơ sở vật chất biết khi nhận thông báo.
+    if (r.status === 'APPROVED' && !reason.trim()) return setReasonError('Nhập lý do hủy yêu cầu đã duyệt');
     setBusy(true);
     try {
       setR((await api(`/requests/${r.id}/cancel`, { method: 'POST', body: { reason: reason.trim() || undefined } })).request);
@@ -55,6 +79,8 @@ export default function RequestDetail() {
       setReason('');
       message.success(`Đã hủy yêu cầu ${r.code}`);
     } catch (err) {
+      const field = (err.details || []).find((d) => d.field === 'reason');
+      if (field) return setReasonError(field.message);
       setCancelling(false);
       setError(err);
       load();
@@ -73,6 +99,7 @@ export default function RequestDetail() {
       <div className="app-content">
         {error && (error.code === 'ROOM_CONFLICT' ? <ConflictAlert error={error} /> : <Alert type="error" showIcon title={error.message} style={{ marginBottom: 16 }} />)}
         {r.cancelReason && <Alert type="warning" showIcon title={`Lý do hủy: ${r.cancelReason}`} style={{ marginBottom: 16 }} />}
+        <CompetingAlert items={r.competing} forApprover={user.role === 'APPROVER'} />
         <div className="panel">
           <h2>Thông tin yêu cầu</h2>
           <Descriptions column={{ xs: 1, md: 2 }} size="small" bordered>
@@ -94,17 +121,31 @@ export default function RequestDetail() {
         <RequestUsage r={r} owner={owner} onChange={setR} />
         <p className="print-only">In lúc {new Date().toLocaleString('vi-VN')} từ Hệ thống quản lý phòng học và thiết bị.</p>
         <div className="form-actions">
-          <Button onClick={() => navigate('/requests')}>Về danh sách</Button>
+          <Button onClick={() => navigate(back)}>Về danh sách</Button>
           {/* FR-15: phiếu chỉ in khi đã duyệt hoàn tất, để thể hiện đủ các cấp xác nhận. */}
           {r.status === 'APPROVED' && <Button onClick={() => window.print()}>In phiếu / Lưu PDF</Button>}
+          {r.status === 'APPROVED' && <Button type="primary" loading={busy} onClick={downloadPdf}>Tải phiếu PDF</Button>}
           {owner && r.status === 'DRAFT' && <Button onClick={() => navigate(`/requests/${r.id}/edit`)}>Sửa</Button>}
-          {owner && ['DRAFT', 'PENDING'].includes(r.status) && <Button danger onClick={() => setCancelling(true)}>Hủy yêu cầu</Button>}
+          {canCancel && <Button danger onClick={() => setCancelling(true)}>Hủy yêu cầu</Button>}
           {owner && r.status === 'DRAFT' && <Button type="primary" loading={busy} onClick={submit}>Gửi đề xuất</Button>}
         </div>
       </div>
-      <Modal title={`Hủy yêu cầu ${r.code}`} open={cancelling} onCancel={() => setCancelling(false)} onOk={cancel} okText="Hủy yêu cầu" okButtonProps={{ danger: true }} cancelText="Quay lại" confirmLoading={busy} destroyOnHidden>
-        <p>Yêu cầu sẽ chuyển sang Đã hủy và không khôi phục được.</p>
-        <Input.TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do hủy (không bắt buộc)" aria-label="Lý do hủy" />
+      <Modal title={`Hủy yêu cầu ${r.code}`} open={cancelling} onCancel={() => { setCancelling(false); setReasonError(''); }} onOk={cancel} okText="Hủy yêu cầu" okButtonProps={{ danger: true }} cancelText="Quay lại" confirmLoading={busy} destroyOnHidden>
+        <p>
+          {approved
+            ? 'Yêu cầu đã duyệt sẽ chuyển sang Đã hủy, phòng được trả lại lịch trống và Phòng Quản trị cơ sở vật chất nhận thông báo. Không khôi phục được.'
+            : 'Yêu cầu sẽ chuyển sang Đã hủy và không khôi phục được.'}
+        </p>
+        <Input.TextArea
+          rows={3}
+          maxLength={500}
+          value={reason}
+          status={reasonError ? 'error' : undefined}
+          onChange={(e) => { setReason(e.target.value); setReasonError(''); }}
+          placeholder={approved ? 'Lý do hủy (bắt buộc)' : 'Lý do hủy (không bắt buộc)'}
+          aria-label="Lý do hủy"
+        />
+        {reasonError && <div role="alert" style={{ color: 'var(--ant-color-error, #ff4d4f)', marginTop: 6 }}>{reasonError}</div>}
       </Modal>
     </>
   );

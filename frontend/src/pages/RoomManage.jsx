@@ -93,7 +93,17 @@ export default function RoomManage() {
               { title: 'Cơ sở', dataIndex: 'campus', width: 100 },
               { title: 'Loại', dataIndex: 'roomType', width: 110, render: (v) => ROOM_TYPE[v] },
               { title: 'Sức chứa', dataIndex: 'capacity', width: 90, align: 'right' },
-              { title: 'Thiết bị', dataIndex: 'equipment', render: (eq) => Object.entries(eq).map(([t, n]) => <Tag key={t}>{EQUIPMENT[t] || t} x{n}</Tag>) },
+              {
+                title: 'Thiết bị',
+                dataIndex: 'equipment',
+                // Chỉ đếm thiết bị Tốt; thiết bị Hỏng hoặc Đang bảo trì hiện cảnh báo riêng (FR-04).
+                render: (eq, room) => (
+                  <>
+                    {Object.entries(eq).map(([t, n]) => <Tag key={t}>{EQUIPMENT[t] || t} x{n}</Tag>)}
+                    {room.unavailableEquipment > 0 && <Tag color="red">{room.unavailableEquipment} thiết bị hỏng hoặc đang bảo trì</Tag>}
+                  </>
+                ),
+              },
               { title: 'Trạng thái', dataIndex: 'status', width: 130, render: (v) => <Tag color={ROOM_STATUS[v][0]}>{ROOM_STATUS[v][1]}</Tag> },
               {
                 title: '',

@@ -15,7 +15,7 @@ export default function Notifications() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   // Người duyệt không có trang chi tiết yêu cầu nên không hiện liên kết.
-  const canOpenRequest = ['REQUESTER', 'ADMIN', 'FACILITY_STAFF'].includes(user.role);
+  const canOpenRequest = ['REQUESTER', 'ADMIN', 'FACILITY_STAFF', 'APPROVER'].includes(user.role);
 
   const latest = useRef(0);
   // Chỉ lần gọi mới nhất được ghi vào bảng, phản hồi cũ đến muộn bị bỏ.
@@ -37,6 +37,11 @@ export default function Notifications() {
     } catch (e) {
       setError(e.message);
     }
+  };
+  // Mở yêu cầu từ thông báo nghĩa là đã đọc: đánh dấu luôn và cập nhật số trên thanh trên, không chặn việc chuyển trang.
+  const open = (n) => {
+    if (n.read) return;
+    api(`/notifications/${n.id}/read`, { method: 'PATCH' }).then(notifyChanged, () => {});
   };
 
   return (
@@ -72,7 +77,7 @@ export default function Notifications() {
                   </div>
                   <p>{n.message}</p>
                   <div className="notice-actions">
-                    {n.requestId && canOpenRequest && <Link to={`/requests/${n.requestId}`}>Xem yêu cầu</Link>}
+                    {n.requestId && canOpenRequest && <Link to={`/requests/${n.requestId}`} onClick={() => open(n)}>Xem yêu cầu</Link>}
                     {!n.read && <Button type="link" size="small" onClick={() => act(`/notifications/${n.id}/read`, 'PATCH')}>Đánh dấu đã đọc</Button>}
                   </div>
                 </li>

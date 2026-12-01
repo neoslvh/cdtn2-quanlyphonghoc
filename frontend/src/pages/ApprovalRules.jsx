@@ -14,6 +14,7 @@ const describe = (c = {}) => [
 // Quản trị viên thêm, sửa, bật tắt quy tắc; máy chủ dùng các quy tắc đang bật để sinh chuỗi duyệt khi gửi phiếu.
 export default function ApprovalRules() {
   const [items, setItems] = useState([]);
+  const [uncovered, setUncovered] = useState([]);
   const [orgs, setOrgs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -24,7 +25,7 @@ export default function ApprovalRules() {
   const load = useCallback(() => {
     setLoading(true);
     api('/approval-rules')
-      .then((d) => { setItems(d.items); setError(null); })
+      .then((d) => { setItems(d.items); setUncovered(d.uncovered || []); setError(null); })
       .catch(setError)
       .finally(() => setLoading(false));
   }, []);
@@ -85,6 +86,15 @@ export default function ApprovalRules() {
       <div className="app-content">
         {pending && <PendingApi what="cấu hình quy tắc duyệt" jira="SCRUM-17, SCRUM-21" />}
         {error && !pending && <Alert type="error" showIcon title={error.message} style={{ marginBottom: 16 }} />}
+        {uncovered.length > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            title={`Chưa có quy tắc khung giờ nào phủ ${uncovered.map((g) => `${g.from} đến ${g.to}`).join(', ')}`}
+            description="Phiếu kết thúc trong khoảng này chỉ còn bước của Phòng Quản trị cơ sở vật chất. Bật lại hoặc thêm quy tắc khung giờ nếu cần đơn vị khác duyệt."
+          />
+        )}
         <div className="panel">
           <div className="form-row" style={{ alignItems: 'center' }}>
             <h2 style={{ margin: 0 }}>Danh sách quy tắc</h2>
@@ -110,7 +120,7 @@ export default function ApprovalRules() {
               { title: '', width: 70, render: (_, rule) => <Button type="link" size="small" onClick={() => open(rule)}>Sửa</Button> },
             ]}
           />
-          <p className="note">Theo SRS: 07:00 đến 18:00 chuyển Phòng Đào tạo, sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên, từ 200 người cần Ban Giám hiệu phê duyệt. Phòng Quản trị cơ sở vật chất luôn là bước cuối để bố trí phòng.</p>
+          <p className="note">Theo SRS: 07:00 đến 18:00 chuyển Phòng Đào tạo, sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên, từ 200 người cần Ban Giám hiệu phê duyệt. Phòng Quản trị cơ sở vật chất luôn là bước cuối để bố trí phòng. Khung giờ xét theo giờ kết thúc của hoạt động; phiếu đã gửi giữ nguyên chuỗi duyệt khi quy tắc thay đổi.</p>
         </div>
       </div>
 
@@ -141,7 +151,7 @@ export default function ApprovalRules() {
           <Form.Item label="Đang bật" name="active" valuePropName="checked">
             <Switch />
           </Form.Item>
-          <p className="note">Nhập ít nhất một điều kiện: khung giờ hoặc số người tối thiểu.</p>
+          <p className="note">Nhập ít nhất một điều kiện: khung giờ hoặc số người tối thiểu. Khung giờ xét theo giờ kết thúc của hoạt động, ví dụ hoạt động 17:00 đến 19:00 thuộc khung 18:00 đến 21:30.</p>
         </Form>
       </Modal>
     </>
