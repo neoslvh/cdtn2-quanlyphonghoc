@@ -7,6 +7,13 @@ const ORGS = [
   { id: '00000000-0000-4000-9000-0000000000a2', name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT', active: true },
   { id: '00000000-0000-4000-9000-0000000000a3', name: 'Ban Giám hiệu', type: 'APPROVAL_UNIT', active: true },
   { id: '00000000-0000-4000-9000-0000000000a4', name: 'Phòng Quản trị cơ sở vật chất', type: 'FACILITY_UNIT', active: true },
+  { id: '00000000-0000-4000-9000-0000000000a5', name: 'Trung tâm Hỗ trợ Sinh viên', type: 'APPROVAL_UNIT', active: true },
+];
+// Ba quy tắc duyệt mặc định theo BR-03 đến BR-05, như migration và seed.
+const RULES = [
+  { code: 'PDT_HANH_CHINH', name: 'Giờ hành chính', priority: 10, condition: { timeFrom: '07:00', timeTo: '18:00' }, org: 1 },
+  { code: 'TTHTSV_BUOI_TOI', name: 'Buổi tối', priority: 20, condition: { timeFrom: '18:00', timeTo: '21:30' }, org: 4 },
+  { code: 'BGH_TU_200', name: 'Từ 200 người', priority: 30, condition: { minParticipants: 200 }, org: 2 },
 ];
 
 // Cơ sở dữ liệu giả trong bộ nhớ, cùng giao diện với các repository trong src/repositories. Mỗi nhóm hàm được thêm dần theo từng API.
@@ -21,6 +28,8 @@ function fakeDb() {
   const notifications = [];
   const equipment = [];
   const incidents = [];
+  const rules = RULES.map((r, i) => ({ id: `00000000-0000-4000-9100-${String(i + 1).padStart(12, '0')}`, code: r.code, name: r.name, priority: r.priority, condition: { ...r.condition }, targetOrgId: ORGS[r.org].id, active: true }));
+  const ruleView = (r) => ({ ...r, targetOrg: ORGS.find((o) => o.id === r.targetOrgId) });
   let requestNo = 0;
   const bookings = [];
   const overlaps = (x, from, to) => x.startAt < to && from < x.endAt;
@@ -50,6 +59,7 @@ function fakeDb() {
     notifications,
     equipment,
     incidents,
+    rules,
     countRooms: async () => rooms.length,
     findOrganization: async (oid) => ORGS.find((o) => o.id === oid) || null,
     listOrganizations: async () => ORGS,
@@ -329,6 +339,22 @@ function fakeDb() {
       audit.push({ userId: reportedBy, action: 'INCIDENT_REPORTED', entityType: 'incident_report', entityId: i.id });
       return incidentView(i);
     },
+    listApprovalRules: async () => rules.slice().sort((a, b) => a.priority - b.priority || a.code.localeCompare(b.code)).map(ruleView),
+    findApprovalRule: async (rid) => (rules.find((r) => r.id === rid) ? ruleView(rules.find((r) => r.id === rid)) : null),
+    findApprovalRuleByCode: async (code) => rules.find((r) => r.code === code) || null,
+    createApprovalRule: async (data, log) => {
+      const r = { id: `00000000-0000-4000-9100-${String(100 + ++seq).padStart(12, '0')}`, ...data };
+      rules.push(r);
+      audit.push({ ...log(ruleView(r)), createdAt: new Date() });
+      return ruleView(r);
+    },
+    updateApprovalRule: async (rid, data, log) => {
+      const r = rules.find((x) => x.id === rid);
+      Object.assign(r, data);
+      audit.push({ ...log(ruleView(r)), createdAt: new Date() });
+      return ruleView(r);
+    },
+    findFacilityUnit: async () => ORGS.find((o) => o.type === 'FACILITY_UNIT') || null,
     listEquipment: async ({ roomId, equipmentType, status, q, page, pageSize }) => {
       const kw = (q || '').toLowerCase();
       const all = equipment

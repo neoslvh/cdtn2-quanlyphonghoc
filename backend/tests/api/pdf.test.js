@@ -39,7 +39,8 @@ describe('SCRUM-20: tải phiếu PDF', () => {
       expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
       expect(res.body.length).toBeGreaterThan(2000);
     }
-  });
+    // Dựng ba tệp PDF có nhúng phông nên chậm hơn khi cả bộ test chạy song song.
+  }, 20000);
 
   test('chưa duyệt hoàn tất thì không xuất được', async () => {
     const ctx = setup();
