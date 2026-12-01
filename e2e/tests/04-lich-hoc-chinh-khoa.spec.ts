@@ -117,14 +117,17 @@ test.describe.serial('E2E-06 nhập thời khóa biểu (PB-23)', () => {
     await page.locator('.ant-select').filter({ hasText: 'Tất cả phòng' }).click();
     await page.locator('.ant-select-item-option').filter({ hasText: 'C.03.02' }).click();
     await showRow(page, klass);
-    const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: klass }).first();
-    await expect(row).toBeVisible();
+    const first = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: klass }).first();
+    await expect(first).toBeVisible();
+    // Lớp có ba buổi; nhớ ngày giờ của buổi sắp hủy để sau khi bảng tải lại vẫn kiểm đúng buổi đó.
+    const when = /\d{2}:\d{2} \d{2}\/\d{2}\/\d{4}/.exec(await first.innerText())![0];
+    const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: klass }).filter({ hasText: when });
     await row.getByRole('button', { name: 'Hủy buổi' }).click();
     await page.getByRole('button', { name: 'Hủy buổi' }).last().click();
     await expect(page.getByText('Đã hủy buổi học')).toBeVisible();
-    // Bảng tải lại sau khi hủy (có thể về trang 1), nên lật lại tới lớp vừa hủy và thử lại đến khi bảng ổn định.
+    // Bảng tải lại sau khi hủy (có thể về trang 1), nên lật lại tới buổi vừa hủy và thử lại đến khi bảng ổn định.
     await expect(async () => {
-      await showRow(page, klass);
+      await showRow(page, when);
       await expect(row).toContainText('Đã hủy', { timeout: 1000 });
     }).toPass({ timeout: 20000 });
   });

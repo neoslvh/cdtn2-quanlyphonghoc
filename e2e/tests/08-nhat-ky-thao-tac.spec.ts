@@ -1,4 +1,4 @@
-import { APIRequestContext, expect, test } from '@playwright/test';
+import { APIRequestContext, expect, Page, test } from '@playwright/test';
 import { ACCOUNTS, apiToken, loginAs, runTag, workdaysAhead } from './support';
 
 // SCRUM-26: quản trị viên tra cứu nhật ký thao tác theo đối tượng, hành động, người thực hiện và xem giá trị trước, sau.
@@ -21,6 +21,16 @@ async function rejectedRequest(request: APIRequestContext, reason: string, daysA
   return r;
 }
 
+// Gõ để tìm trong ô chọn rồi chọn dòng khớp. Danh sách dài và cuộn ảo đôi khi chưa kịp hiện gợi ý ở lần gõ đầu,
+// nên xóa ô và gõ lại, như người dùng thật.
+async function pick(page: Page, name: string, text: string) {
+  await expect(async () => {
+    const box = page.getByRole('combobox', { name });
+    await box.clear();
+    await box.pressSequentially(text);
+    await page.locator('.ant-select-item-option').filter({ hasText: text }).first().click({ timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+}
 test.describe('E2E-10 nhật ký thao tác (PB-21)', () => {
   test('tra cứu theo mã đối tượng: đủ ba bước, người thực hiện đúng, mở rộng dòng thấy lý do từ chối', async ({ page, request }) => {
     const reason = `Trùng sự kiện ${runTag()}`;
@@ -42,32 +52,28 @@ test.describe('E2E-10 nhật ký thao tác (PB-21)', () => {
 
   test('lọc theo hành động, rồi thêm lọc theo người thực hiện', async ({ page, request }) => {
     await rejectedRequest(request, `Lọc ${runTag()}`, 61);
+    const users = page.waitForResponse((r) => r.url().includes('/api/users'));
     await loginAs(page, request, ACCOUNTS.admin.email, '/admin/audit');
-    await page.locator('.ant-select').filter({ hasText: 'Mọi hành động' }).click();
-    await page.locator('.ant-select-item-option').filter({ hasText: 'Từ chối yêu cầu' }).click();
+    await users;
+    await pick(page, 'Hành động', 'Từ chối yêu cầu');
     const rows = page.locator('.ant-table-tbody tr.ant-table-row');
-    await expect(rows.first()).toBeVisible();
-    for (const text of await rows.allInnerTexts()) expect(text).toContain('Từ chối yêu cầu');
+    // Chờ bảng tải lại theo bộ lọc rồi mới đọc các dòng.
+    await expect.poll(async () => (await rows.allInnerTexts()).every((t) => t.includes('Từ chối yêu cầu'))).toBe(true);
 
     // Danh sách người dùng dài và cuộn ảo, nên gõ tên để tìm như người dùng thật.
-    await page.getByRole('combobox', { name: 'Người thực hiện' }).fill('Cán bộ Phòng Đào tạo');
-    await page.locator('.ant-select-item-option').filter({ hasText: 'Cán bộ Phòng Đào tạo' }).click();
-    await expect(rows.first()).toBeVisible();
-    for (const text of await rows.allInnerTexts()) {
-      expect(text).toContain('Từ chối yêu cầu');
-      expect(text).toContain('Cán bộ Phòng Đào tạo');
-    }
+    await pick(page, 'Người thực hiện', 'Cán bộ Phòng Đào tạo');
+    await expect.poll(async () => { const all = await rows.allInnerTexts(); return all.length > 0 && all.every((t) => t.includes('Từ chối yêu cầu') && t.includes('Cán bộ Phòng Đào tạo')); }).toBe(true);
   });
 
   test('lọc theo người thực hiện: mọi dòng đều của người đó', async ({ page, request }) => {
     await rejectedRequest(request, `Người ${runTag()}`, 62);
+    const users = page.waitForResponse((r) => r.url().includes('/api/users'));
     await loginAs(page, request, ACCOUNTS.admin.email, '/admin/audit');
+    await users;
     // Danh sách người dùng dài và cuộn ảo, nên gõ tên để tìm như người dùng thật.
-    await page.getByRole('combobox', { name: 'Người thực hiện' }).fill('Người đăng ký mẫu');
-    await page.locator('.ant-select-item-option').filter({ hasText: 'Người đăng ký mẫu' }).click();
+    await pick(page, 'Người thực hiện', 'Người đăng ký mẫu');
     const rows = page.locator('.ant-table-tbody tr.ant-table-row');
-    await expect(rows.first()).toBeVisible();
-    for (const text of await rows.allInnerTexts()) expect(text).toContain('Người đăng ký mẫu');
+    await expect.poll(async () => { const all = await rows.allInnerTexts(); return all.length > 0 && all.every((t) => t.includes('Người đăng ký mẫu')); }).toBe(true);
   });
 
   test('mã đối tượng sai định dạng báo lỗi ngay dưới ô nhập, không gọi máy chủ', async ({ page, request }) => {

@@ -94,17 +94,4 @@ test.describe('E2E-11 hoàn thiện giao diện (Plan 2)', () => {
   });
 });
 
-test.describe('E2E-12 trang chờ API (Plan 3) trên máy chủ chưa có API', () => {
-  // Khi backend làm xong các API này, đổi các ca dưới đây sang kiểm tra dữ liệu thật.
-  const pending = [
-    { who: ACCOUNTS.admin.email, path: '/admin/reports', text: 'Chức năng báo cáo thống kê chưa có API ở máy chủ' },
-  ];
-  for (const p of pending) {
-    test(`${p.path} báo chưa có API thay vì lỗi`, async ({ page, request }) => {
-      await loginAs(page, request, p.who, p.path);
-      await expect(page.getByText(p.text)).toBeVisible();
-      await expect(page.getByText(/Lỗi máy chủ|Không tìm thấy API\./)).toHaveCount(0);
-    });
-  }
-  // Thiết bị (SCRUM-9) và lịch phòng (SCRUM-16) đã có API, kiểm ở E2E-17.
-});
+// E2E-12 (trang chờ API) đã bỏ: mọi chức năng đều có API ở máy chủ, kiểm ở E2E-15 đến E2E-19.
