@@ -7,7 +7,7 @@ Tài liệu này bổ sung cho SRS (FR-10, FR-11, FR-14, FR-21), API Contract m�
 | Phương thức | Đường dẫn | Quyền | Mô tả |
 |---|---|---|---|
 | GET | /approvals | APPROVER | Phiếu PENDING có bước đang chờ đơn vị của người gọi, cũ nhất trước. Phân trang bằng `page`, `pageSize`. Thêm `scope=handled` thì trả các phiếu có bước của đơn vị người gọi đã đồng ý hoặc từ chối (mọi trạng thái phiếu), mới gửi trước, để người duyệt theo dõi tiếp. |
-| GET | /requests/:id | REQUESTER (phiếu của mình), APPROVER (phiếu có bước của đơn vị mình), FACILITY_STAFF, ADMIN | Chi tiết phiếu. Người duyệt của đơn vị không có bước trong phiếu, kể cả phiếu nháp chưa có chuỗi duyệt, nhận 404 như phiếu không tồn tại. |
+| GET | /requests/:id | REQUESTER (phiếu của mình), APPROVER (phiếu có bước của đơn vị mình), FACILITY_STAFF, ADMIN | Chi tiết phiếu. Người duyệt của đơn vị không có bước trong phiếu, kể cả phiếu nháp chưa có chuỗi duyệt, nhận 404 như phiếu không tồn tại. Phiếu `PENDING` có thêm `competing` (xem mục 2). |
 | POST | /requests/:id/approve | APPROVER của đơn vị ở bước hiện tại | Đồng ý bước hiện tại, `reason` tùy chọn. Bước cuối tạo `room_booking` ACTIVE và chuyển phiếu sang APPROVED. |
 | POST | /requests/:id/reject | APPROVER của đơn vị ở bước hiện tại | Từ chối, bắt buộc `reason`. Phiếu sang REJECTED, các bước sau bị hủy. |
 | GET | /requests/:id/pdf | REQUESTER (phiếu của mình), APPROVER (phiếu có bước của đơn vị mình), FACILITY_STAFF, ADMIN | Phiếu đề xuất dạng PDF (FR-15, SCRUM-20): thông tin yêu cầu, thiết bị, tài liệu đính kèm và từng cấp duyệt kèm thời điểm, ghi chú; tên tệp `REQ-xxx.pdf`. Chỉ khi APPROVED, còn lại trả 409 `INVALID_STATE`. Phông Roboto để hiện đủ dấu tiếng Việt. |
@@ -24,6 +24,7 @@ Tài liệu này bổ sung cho SRS (FR-10, FR-11, FR-14, FR-21), API Contract m�
 - Mỗi bước trong `steps` có `decisionReason` (lý do từ chối hoặc ghi chú khi đồng ý) và `decidedAt` (thời điểm quyết định, ISO 8601); bước chưa xử lý có hai giá trị null (SCRUM-32).
 - Trước khi cấp cuối đồng ý, hệ thống kiểm tra lại trạng thái phòng, lịch học chính khóa và lượt đặt đã duyệt. Phòng không còn AVAILABLE trả 409 `ROOM_UNAVAILABLE`, trùng lịch trả 409 `ROOM_CONFLICT` kèm nguồn trùng, và phiếu giữ nguyên ở bước cuối.
 - Ràng buộc loại trừ `room_booking_no_overlap` là chốt chặn cuối: nếu hai phiếu cùng phòng, cùng giờ được duyệt đồng thời thì đúng một phiếu thành công, phiếu còn lại trả `ROOM_CONFLICT`.
+- Phiếu tranh phòng: phiếu chờ duyệt chưa giữ phòng nên nhiều phiếu có thể cùng chờ một phòng, một khung giờ. POST /requests/:id/submit và GET /requests/:id của phiếu `PENDING` trả thêm `competing` là danh sách `{ id, code, startAt, endAt }` các phiếu khác đang `PENDING` cùng phòng, giao khung giờ, gửi sớm trước. Đây là cảnh báo, không chặn gửi. Giao diện hiện cảnh báo sau khi gửi, ở chi tiết phiếu và trong khung xem của người duyệt; phiếu nào được duyệt xong bước cuối trước sẽ giữ phòng, phiếu còn lại nhận `ROOM_CONFLICT` ở bước cuối.
 - Mỗi quyết định là một giao dịch gồm phiếu, bước duyệt, lượt đặt, thông báo cho người đăng ký và nhật ký.
 
 ## 3. Bảng mới

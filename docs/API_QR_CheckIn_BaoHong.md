@@ -56,6 +56,8 @@ Bàn giao chỉ cho phiếu `APPROVED`, chưa bàn giao và chưa quá giờ k�
 
 Dữ liệu lưu ở bảng `usage_handover` theo ERD v4.1 (migration `20261129010000_ban_giao`), thêm `return_note` và hai cột JSONB `handover_items`, `return_items` là danh sách thiết bị của phòng kèm tình trạng tại thời điểm bàn giao và nhận trả. Mỗi phiếu một biên bản nhờ unique `request_id`; nhận trả là cập nhật có điều kiện `returned_at IS NULL`, nên hai lần bấm cùng lúc chỉ một lần thành công. CHECK bảo đảm người và thời điểm nhận trả đi cùng nhau, thời điểm nhận trả không trước thời điểm bàn giao. Nhật ký ghi `REQUEST_HANDED_OVER` và `REQUEST_RETURNED`.
 
+Nhắc phòng chưa nhận trả: máy chủ quét mỗi phút, phòng đã bàn giao mà quá giờ kết thúc 15 phút vẫn chưa nhận trả thì gửi thông báo "Phòng chưa được nhận trả" cho mọi nhân viên cơ sở vật chất đang hoạt động. Cột `overdue_notified_at` (migration `20261202000000_nhac_tra_phong`) ghi thời điểm đã nhắc; lệnh đánh dấu là UPDATE có điều kiện cột này còn trống nên mỗi biên bản chỉ được nhắc một lần, kể cả khi hai lần quét chạy chồng nhau.
+
 Đối tượng `request` có thêm `handover` là `null` hoặc `{ handedOverAt, handedOverBy, conditionNote, items, returnedAt, returnedBy, returnNote, returnItems }`, trong đó `handedOverBy`, `returnedBy` là họ tên, `items`, `returnItems` là danh sách `{ assetCode, name, equipmentType, status }`. Trang chi tiết phiếu hiện lại biên bản ở mục Sử dụng phòng.
 
 ## 5. Quản lý thiết bị (SCRUM-9)
@@ -68,6 +70,8 @@ Dữ liệu lưu ở bảng `usage_handover` theo ERD v4.1 (migration `202611290
 | PATCH | /equipment/{id} | FACILITY_STAFF, ADMIN | Nhận đủ các trường như POST, trả `{ equipment }` |
 
 `equipmentType` nhận `PROJECTOR`, `MICROPHONE`, `AUDIO`, `AIR_CONDITIONER` (có CHECK ở cơ sở dữ liệu, migration `20261201000000_thiet_bi`); `status` nhận `GOOD`, `BROKEN`, `MAINTENANCE`. `roomId` để trống nghĩa là thiết bị ở kho. Mã tài sản tối đa 50 ký tự, tên tối đa 150 ký tự; dữ liệu sai trả 400 kèm `details` theo từng ô. Mã tài sản trùng (không phân biệt hoa thường, kể cả khi hai người thêm cùng lúc) trả 400 với `field = 'assetCode'` và thông báo "Mã tài sản đã tồn tại.". Nhật ký ghi `EQUIPMENT_CREATED` và `EQUIPMENT_UPDATED` kèm giá trị trước, sau.
+
+Báo phiếu sắp dùng phòng (FR-20): khi thiết bị chuyển từ `GOOD` sang `BROKEN` hoặc `MAINTENANCE` (sửa ở đây hay qua báo hỏng ở mục 3), hoặc phòng chuyển từ `AVAILABLE` sang `MAINTENANCE` hoặc `UNAVAILABLE` (PATCH /rooms/{id}), người đăng ký của mỗi phiếu `APPROVED` cùng phòng có giờ bắt đầu sau thời điểm đó nhận thông báo "Phòng sắp sử dụng có thay đổi" nêu thay đổi, mã phiếu và giờ dùng. Phiếu đang dùng của chính người báo hỏng không nhận. Hệ thống không tự hủy phiếu, Phòng Quản trị cơ sở vật chất liên hệ bố trí lại nếu cần. Gửi thông báo lỗi thì chỉ ghi log, thao tác chính vẫn thành công.
 
 Chỉ thiết bị `GOOD` được tính là khả dụng khi tra cứu phòng và lập phiếu (BR-08). Đối tượng phòng trả thêm `unavailableEquipment` là số thiết bị đang Hỏng hoặc Đang bảo trì, trang Quản lý phòng hiện cảnh báo khi số này lớn hơn 0.
 
