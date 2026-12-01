@@ -42,7 +42,14 @@ const organizations = [
   { name: 'Phòng Công tác sinh viên', type: 'REQUESTER_UNIT' },
   { name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT' },
   { name: 'Ban Giám hiệu', type: 'APPROVAL_UNIT' },
+  { name: 'Trung tâm Hỗ trợ Sinh viên', type: 'APPROVAL_UNIT' },
   { name: 'Phòng Quản trị cơ sở vật chất', type: 'FACILITY_UNIT' },
+];
+
+const approvalRules = [
+  { code: 'PDT_HANH_CHINH', name: 'Hoạt động từ 07:00 đến 18:00 do Phòng Đào tạo xác nhận', priority: 10, conditionJson: { timeFrom: '07:00', timeTo: '18:00' }, org: 'Phòng Đào tạo' },
+  { code: 'TTHTSV_BUOI_TOI', name: 'Hoạt động sau 18:00 do Trung tâm Hỗ trợ Sinh viên xác nhận', priority: 20, conditionJson: { timeFrom: '18:00', timeTo: '21:30' }, org: 'Trung tâm Hỗ trợ Sinh viên' },
+  { code: 'BGH_TU_200', name: 'Hoạt động từ 200 người cần Ban Giám hiệu phê duyệt', priority: 30, conditionJson: { minParticipants: 200 }, org: 'Ban Giám hiệu' },
 ];
 
 // Tài khoản dùng cho phát triển và demo. Mật khẩu lấy từ biến môi trường SEED_PASSWORD, mặc định chỉ để chạy thử.
@@ -84,6 +91,11 @@ async function main() {
   for (const o of organizations) {
     const found = await prisma.organization.findFirst({ where: { name: o.name } });
     orgIds[o.name] = (found || (await prisma.organization.create({ data: o }))).id;
+  }
+  // Quy tắc duyệt theo BR-03 đến BR-05. Quy tắc đã có thì giữ nguyên để chỉnh sửa của quản trị viên không bị ghi đè.
+  for (const r of approvalRules) {
+    const { org, ...data } = r;
+    await prisma.approvalRule.upsert({ where: { code: r.code }, update: {}, create: { ...data, targetOrgId: orgIds[org], active: true } });
   }
   // Môi trường production không có mật khẩu mặc định: thiếu SEED_PASSWORD thì không tạo tài khoản mẫu.
   const seedPassword = process.env.SEED_PASSWORD || (process.env.NODE_ENV === 'production' ? null : 'Demo@12345');
