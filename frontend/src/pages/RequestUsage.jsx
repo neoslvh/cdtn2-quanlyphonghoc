@@ -117,6 +117,7 @@ function IncidentModal({ r, open, onClose }) {
 }
 
 // Khối Sử dụng phòng trên trang chi tiết yêu cầu đã duyệt (WF-11): trạng thái bàn giao, check-in và báo hỏng.
+// Thứ tự: nhân viên bàn giao, người đăng ký check-in bằng QR, báo hỏng nếu có sự cố, nhân viên nhận trả.
 export default function RequestUsage({ r, owner, onChange }) {
   const [token, setToken] = useState('');
   const [scanning, setScanning] = useState(false);
@@ -140,6 +141,9 @@ export default function RequestUsage({ r, owner, onChange }) {
   };
 
   const h = r.handover;
+  const returned = Boolean(h?.returnedAt);
+  const canCheckin = Boolean(h) && !returned && !r.checkin;
+  const canReport = Boolean(r.checkin) && !returned;
   return (
     <div className="panel no-print">
       <h2>Sử dụng phòng</h2>
@@ -153,15 +157,16 @@ export default function RequestUsage({ r, owner, onChange }) {
       {owner && (
         <>
           {error && (isApiPending(error) ? <PendingApi what="check-in bằng QR" jira="SCRUM-23" /> : <Alert type="error" showIcon title={error.message} style={{ margin: '12px 0' }} />)}
-          {!r.checkin && (
+          {!h && <Alert type="info" showIcon style={{ margin: '12px 0' }} title="Phòng chưa được bàn giao" description="Nhân viên cơ sở vật chất bàn giao phòng xong thì mới check-in được bằng mã QR dán tại phòng." />}
+          {canCheckin && (
             <div className="form-row" style={{ marginTop: 12 }}>
               <Input size="large" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Mã QR dán tại phòng" aria-label="Mã QR phòng" onPressEnter={() => checkin(token)} />
               <Button size="large" style={{ flex: '0 0 auto' }} onClick={() => setScanning(true)}>Quét QR</Button>
               <Button size="large" type="primary" style={{ flex: '0 0 auto' }} loading={busy} onClick={() => checkin(token)}>Xác nhận check-in</Button>
             </div>
           )}
-          <p className="note">Chỉ check-in được đúng phòng và trong khung giờ đã duyệt. Thiết bị có sự cố trong lúc sử dụng thì báo hỏng để nhân viên cơ sở vật chất xử lý.</p>
-          <Button onClick={() => setReporting(true)}>Báo hỏng thiết bị</Button>
+          <p className="note">Thứ tự sử dụng phòng: nhận bàn giao, check-in đúng phòng trong khung giờ đã duyệt, báo hỏng nếu thiết bị có sự cố, cuối cùng trả phòng cho nhân viên cơ sở vật chất. Báo hỏng được sau khi đã check-in và trước khi trả phòng.</p>
+          {canReport && <Button onClick={() => setReporting(true)}>Báo hỏng thiết bị</Button>}
           <QrScanner open={scanning} onClose={() => setScanning(false)} onResult={(v) => { setScanning(false); setToken(v); checkin(v); }} />
           <IncidentModal r={r} open={reporting} onClose={() => setReporting(false)} />
         </>

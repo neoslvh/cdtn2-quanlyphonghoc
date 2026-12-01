@@ -53,6 +53,9 @@ function NoteModal({ action, onClose, onDone }) {
   return (
     <Modal title={action.title} open onCancel={onClose} onOk={send} okText={action.ok} cancelText="Quay lại" confirmLoading={busy} destroyOnHidden>
       {error && (isApiPending(error) ? <PendingApi what={action.what} jira={action.jira} /> : <Alert type="error" showIcon title={error.message} style={{ marginBottom: 12 }} />)}
+      {action.kind === 'return' && !action.request.checkin && (
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }} title="Người đăng ký chưa check-in" description="Vẫn nhận trả được khi người đăng ký không đến dùng phòng; ghi rõ trong tình trạng sau sử dụng." />
+      )}
       {action.kind === 'handover' && (
         <>
           <p>Thiết bị đề xuất: {action.request.equipment.length ? action.request.equipment.map((e) => `${EQUIPMENT[e.itemType]}${e.itemType === 'OTHER' ? ` (${e.otherDescription})` : ''} x${e.quantity}`).join(', ') : 'không có'}.</p>

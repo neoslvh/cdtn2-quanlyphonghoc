@@ -158,6 +158,8 @@ export function facilityRoutes(route) {
       const r = findReq(m[1]);
       if (r.status !== 'APPROVED') throw invalid('Chỉ check-in được yêu cầu đã duyệt.');
       if (r.checkin) throw invalid('Yêu cầu này đã check-in.');
+      if (!r.handover) throw invalid('Phòng chưa được bàn giao. Liên hệ nhân viên cơ sở vật chất nhận phòng rồi check-in.');
+      if (r.handover.returnedAt) throw invalid('Phòng đã nhận trả nên không check-in được nữa.');
       const token = String((b && b.qrToken) || '').trim();
       if (!token) throw bad([{ field: 'qrToken', message: 'Quét hoặc nhập mã QR của phòng.' }]);
       if (token !== roomToken(roomOf(r.room.id))) throw invalid(`Mã QR không phải của phòng ${r.room.code}.`);
@@ -198,6 +200,8 @@ export function facilityRoutes(route) {
       if (image && !/\.(png|jpe?g)$/i.test(image.name)) throw new ApiError(415, 'UNSUPPORTED_FILE_TYPE', 'Ảnh minh chứng chỉ nhận PNG hoặc JPG.');
       if (details.length) throw bad(details);
       if (r.status !== 'APPROVED') throw invalid('Chỉ báo hỏng trong yêu cầu đã duyệt.');
+      if (!r.checkin) throw invalid('Cần check-in tại phòng trước khi báo hỏng thiết bị.');
+      if (r.handover && r.handover.returnedAt) throw invalid('Phòng đã nhận trả nên không báo hỏng được nữa.');
       if (e.roomId !== r.room.id) throw bad([{ field: 'equipmentId', message: `Thiết bị không thuộc phòng ${r.room.code}.` }]);
       e.status = 'BROKEN';
       const i = { id: nextId('inc'), requestId: r.id, equipmentId: e.id, description, imageName: image ? image.name : null, status: 'OPEN', createdAt: dayjs().format() };
