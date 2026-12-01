@@ -91,6 +91,7 @@ model Equipment {
   qrToken       String           @unique @default(uuid()) @map("qr_token") @db.VarChar(255)
   incidents     IncidentReport[]
 
+  @@index([roomId])
   @@map("equipment")
 }
 
