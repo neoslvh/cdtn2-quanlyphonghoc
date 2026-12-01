@@ -110,6 +110,9 @@ function createFacilityService({ repo, storage, clock = () => new Date() }) {
       const r = await owned(user, id);
       if (r.status !== 'APPROVED') throw invalid('Chỉ check-in được yêu cầu đã duyệt.');
       if (r.checkin) throw invalid('Yêu cầu này đã check-in.');
+      // Thứ tự sử dụng phòng: bàn giao, check-in, (báo hỏng nếu có), nhận trả.
+      if (!r.handover) throw invalid('Phòng chưa được bàn giao. Liên hệ nhân viên cơ sở vật chất nhận phòng rồi check-in.');
+      if (r.handover.returnedAt) throw invalid('Phòng đã nhận trả nên không check-in được nữa.');
       const t = await repo.findQrTarget(token);
       if (!t || t.type !== 'ROOM' || t.room.id !== r.room.id) throw invalid(`Mã QR không phải của phòng ${r.room.code}.`);
       const now = clock();
@@ -141,6 +144,9 @@ function createFacilityService({ repo, storage, clock = () => new Date() }) {
       }
       const r = await owned(user, b.requestId);
       if (r.status !== 'APPROVED') throw invalid('Chỉ báo hỏng trong yêu cầu đã duyệt.');
+      // Báo hỏng sau khi đã check-in tại phòng và trước khi nhận trả, để biết thiết bị hỏng trong lượt dùng nào.
+      if (!r.checkin) throw invalid('Cần check-in tại phòng trước khi báo hỏng thiết bị.');
+      if (r.handover && r.handover.returnedAt) throw invalid('Phòng đã nhận trả nên không báo hỏng được nữa.');
       // Báo hỏng trong thời gian dùng phòng, cùng khung giờ với check-in.
       const now = clock();
       if (now.getTime() < r.startAt.getTime() - CHECKIN_EARLY_MS || now > r.endAt) {
