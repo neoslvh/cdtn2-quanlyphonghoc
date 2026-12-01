@@ -329,6 +329,33 @@ function fakeDb() {
       audit.push({ userId: reportedBy, action: 'INCIDENT_REPORTED', entityType: 'incident_report', entityId: i.id });
       return incidentView(i);
     },
+    listEquipment: async ({ roomId, equipmentType, status, q, page, pageSize }) => {
+      const kw = (q || '').toLowerCase();
+      const all = equipment
+        .filter((e) => (!roomId || e.roomId === roomId) && (!equipmentType || e.equipmentType === equipmentType) && (!status || e.status === status))
+        .filter((e) => !kw || `${e.assetCode} ${e.name}`.toLowerCase().includes(kw))
+        .sort((a, b) => a.assetCode.localeCompare(b.assetCode));
+      return { items: all.slice((page - 1) * pageSize, page * pageSize).map(withRoom), total: all.length };
+    },
+    findEquipmentByCode: async (code, exceptId) => equipment.find((e) => e.assetCode.toLowerCase() === code.toLowerCase() && e.id !== exceptId) || null,
+    createEquipment: async (data, log) => {
+      const e = { id: `00000000-0000-4000-8000-${String(800 + ++seq).padStart(12, '0')}`, qrToken: `qr-new-${seq}`, ...data };
+      equipment.push(e);
+      audit.push({ ...log(withRoom(e)), createdAt: new Date() });
+      return withRoom(e);
+    },
+    updateEquipment: async (eid, data, log) => {
+      const e = equipment.find((x) => x.id === eid);
+      Object.assign(e, data);
+      audit.push({ ...log(withRoom(e)), createdAt: new Date() });
+      return withRoom(e);
+    },
+    roomSchedule: async (rid, from, to) => ({
+      bookings: requests
+        .filter((r) => r.status === 'APPROVED' && r.room.id === rid && overlaps(r, from, to))
+        .map((r) => ({ startAt: r.startAt, endAt: r.endAt, request: { id: r.id, requestNo: r.requestNo, purpose: r.purpose, requester: { fullName: r.requesterName }, organization: { name: r.organizationName }, checkin: r.checkin || null, handover: r.handover || null } })),
+      sessions: sessions.filter((x) => x.status === 'ACTIVE' && x.roomId === rid && overlaps(x, from, to)),
+    }),
     createHandover: async ({ requestId, userId, now, note, items }) => {
       const r = requests.find((x) => x.id === requestId);
       if (r.handover) return false;
