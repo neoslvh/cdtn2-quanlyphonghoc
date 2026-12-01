@@ -110,7 +110,7 @@ export default function ApprovalRules() {
               { title: '', width: 70, render: (_, rule) => <Button type="link" size="small" onClick={() => open(rule)}>Sửa</Button> },
             ]}
           />
-          <p className="note">Theo SRS: 07:00 đến 18:00 chuyển Phòng Đào tạo, sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên, từ 200 người cần Ban Giám hiệu phê duyệt. Phòng Quản trị cơ sở vật chất luôn là bước cuối để bố trí phòng.</p>
+          <p className="note">Theo SRS: 07:00 đến 18:00 chuyển Phòng Đào tạo, sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên, từ 200 người cần Ban Giám hiệu phê duyệt. Phòng Quản trị cơ sở vật chất luôn là bước cuối để bố trí phòng. Khung giờ xét theo giờ kết thúc của hoạt động; phiếu đã gửi giữ nguyên chuỗi duyệt khi quy tắc thay đổi.</p>
         </div>
       </div>
 
@@ -141,7 +141,7 @@ export default function ApprovalRules() {
           <Form.Item label="Đang bật" name="active" valuePropName="checked">
             <Switch />
           </Form.Item>
-          <p className="note">Nhập ít nhất một điều kiện: khung giờ hoặc số người tối thiểu.</p>
+          <p className="note">Nhập ít nhất một điều kiện: khung giờ hoặc số người tối thiểu. Khung giờ xét theo giờ kết thúc của hoạt động, ví dụ hoạt động 17:00 đến 19:00 thuộc khung 18:00 đến 21:30.</p>
         </Form>
       </Modal>
     </>

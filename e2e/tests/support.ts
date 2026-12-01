@@ -94,8 +94,22 @@ export async function createApprover(request: APIRequestContext, orgName: string
 }
 
 /** Duyệt hết các bước của một phiếu qua API: Phòng Đào tạo bằng tài khoản mẫu, bước cuối bằng người duyệt cơ sở vật chất. */
+// Tài khoản duyệt của các đơn vị không có tài khoản mẫu (ví dụ Trung tâm Hỗ trợ Sinh viên), tạo một lần cho mỗi lần chạy.
+const extraApprovers: Record<string, string> = {};
+
+/**
+ * Duyệt lần lượt mọi bước của phiếu bằng tài khoản của đúng đơn vị: chuỗi duyệt sinh từ quy tắc nên phiếu sau 18:00 đi
+ * Trung tâm Hỗ trợ Sinh viên thay Phòng Đào tạo (SCRUM-17). facilityEmail là tài khoản duyệt của Phòng Quản trị cơ sở vật chất.
+ */
 export async function approveAll(request: APIRequestContext, id: string, facilityEmail: string) {
-  for (const email of [ACCOUNTS.approver.email, facilityEmail]) {
+  const known: Record<string, string> = { 'Phòng Đào tạo': ACCOUNTS.approver.email, 'Phòng Quản trị cơ sở vật chất': facilityEmail };
+  const requester = bearer(await apiToken(request, ACCOUNTS.requester.email));
+  for (;;) {
+    const r = (await (await request.get(`/api/requests/${id}`, { headers: requester })).json()).request;
+    const step = r.steps.find((s: { status: string }) => s.status === 'PENDING');
+    if (!step) return;
+    const org = step.organizationName as string;
+    const email = known[org] || (extraApprovers[org] ||= await createApprover(request, org));
     const res = await request.post(`/api/requests/${id}/approve`, { headers: bearer(await apiToken(request, email)), data: {} });
     if (res.status() !== 200) throw new Error(`Duyệt thất bại: ${res.status()} ${await res.text()}`);
   }

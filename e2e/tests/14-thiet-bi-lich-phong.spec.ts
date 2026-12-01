@@ -51,7 +51,15 @@ test.describe('E2E-17 thiết bị và lịch phòng', () => {
 
   test('lịch phòng theo tuần và theo ngày hiện lượt đặt đã duyệt; chuyển tuần, chuyển ngày được', async ({ page, request }) => {
     const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
-    const r = await createRequest(request, { purpose: `Lịch phòng ${runTag()}`, daysAhead: 8, hour: 7 + Math.floor(Math.random() * 12), room: 'A.10.02' });
+    // Lượt đặt đã duyệt của các lần chạy trước không hủy được, nên thử ngày và giờ khác khi bị trùng.
+    let r: Awaited<ReturnType<typeof createRequest>> | undefined;
+    for (let i = 0; !r && i < 8; i++) {
+      r = await createRequest(request, { purpose: `Lịch phòng ${runTag()}`, daysAhead: 8 + Math.floor(Math.random() * 12), hour: 7 + Math.floor(Math.random() * 12), room: 'A.10.02' }).catch((e) => {
+        if (!String(e).includes('ROOM_CONFLICT')) throw e;
+        return undefined;
+      });
+    }
+    if (!r) throw new Error('Không tìm được khung giờ trống cho phòng A.10.02');
     await approveAll(request, r.id, facility);
     const start = new Date(r.startAt);
 
@@ -71,12 +79,14 @@ test.describe('E2E-17 thiết bị và lịch phòng', () => {
     await drawer.getByText('Theo ngày').click();
     const p2 = (n: number) => String(n).padStart(2, '0');
     const dayLabel = `${p2(start.getDate())}/${p2(start.getMonth() + 1)}/${start.getFullYear()}`;
-    await expect(async () => {
-      const shown = await drawer.locator('.week-nav b').innerText();
-      if (shown === dayLabel) return;
-      await drawer.getByRole('button', { name: 'Ngày sau' }).click();
-      expect(await drawer.locator('.week-nav b').innerText()).toBe(dayLabel);
-    }).toPass({ timeout: 20_000 });
+    // Về hôm nay rồi bấm Ngày sau đúng số ngày tới ngày của phiếu.
+    await drawer.getByRole('button', { name: 'Về hôm nay' }).click();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const target = new Date(start);
+    target.setHours(0, 0, 0, 0);
+    for (let i = Math.round((target.getTime() - today.getTime()) / 86_400_000); i > 0; i--) await drawer.getByRole('button', { name: 'Ngày sau' }).click();
+    await expect(drawer.locator('.week-nav b')).toHaveText(dayLabel);
     await expect(drawer.getByText(r.code)).toBeVisible();
     await drawer.getByRole('button', { name: 'Ngày sau' }).click();
     await expect(drawer.getByText(r.code)).toHaveCount(0);

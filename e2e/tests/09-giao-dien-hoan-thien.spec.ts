@@ -98,7 +98,6 @@ test.describe('E2E-12 trang chờ API (Plan 3) trên máy chủ chưa có API', 
   // Khi backend làm xong các API này, đổi các ca dưới đây sang kiểm tra dữ liệu thật.
   const pending = [
     { who: ACCOUNTS.admin.email, path: '/admin/reports', text: 'Chức năng báo cáo thống kê chưa có API ở máy chủ' },
-    { who: ACCOUNTS.admin.email, path: '/admin/approval-rules', text: 'Chức năng cấu hình quy tắc duyệt chưa có API ở máy chủ' },
   ];
   for (const p of pending) {
     test(`${p.path} báo chưa có API thay vì lỗi`, async ({ page, request }) => {
