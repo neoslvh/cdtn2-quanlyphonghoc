@@ -97,7 +97,6 @@ test.describe('E2E-11 hoàn thiện giao diện (Plan 2)', () => {
 test.describe('E2E-12 trang chờ API (Plan 3) trên máy chủ chưa có API', () => {
   // Khi backend làm xong các API này, đổi các ca dưới đây sang kiểm tra dữ liệu thật.
   const pending = [
-    { who: ACCOUNTS.facility.email, path: '/equipment', text: 'Chức năng quản lý thiết bị chưa có API ở máy chủ' },
     { who: ACCOUNTS.admin.email, path: '/admin/reports', text: 'Chức năng báo cáo thống kê chưa có API ở máy chủ' },
     { who: ACCOUNTS.admin.email, path: '/admin/approval-rules', text: 'Chức năng cấu hình quy tắc duyệt chưa có API ở máy chủ' },
   ];
@@ -108,12 +107,5 @@ test.describe('E2E-12 trang chờ API (Plan 3) trên máy chủ chưa có API', 
       await expect(page.getByText(/Lỗi máy chủ|Không tìm thấy API\./)).toHaveCount(0);
     });
   }
-
-  // Mã QR đã có API (SCRUM-10), kiểm ở E2E-15; ở đây chỉ còn lịch phòng chờ SCRUM-16.
-  test('lịch phòng mở được hộp thoại, báo chưa có API', async ({ page, request }) => {
-    await loginAs(page, request, ACCOUNTS.facility.email, '/rooms');
-    const row = page.locator('.ant-table-tbody tr.ant-table-row').first();
-    await row.getByRole('button', { name: 'Lịch' }).click();
-    await expect(page.getByText('Chức năng lịch phòng chưa có API ở máy chủ')).toBeVisible();
-  });
+  // Thiết bị (SCRUM-9) và lịch phòng (SCRUM-16) đã có API, kiểm ở E2E-17.
 });

@@ -124,8 +124,8 @@ export function facilityRoutes(route) {
         .filter((r) => r.status === 'APPROVED' && r.room.id === m[1])
         .filter((r) => (!from || dayjs(r.endAt).isAfter(from)) && (!to || dayjs(r.startAt).isBefore(to)))
         .sort((a, b) => a.startAt.localeCompare(b.startAt))
-        .map((r) => ({ requestId: r.id, requestCode: r.code, startAt: r.startAt, endAt: r.endAt, purpose: r.purpose, requesterName: r.requesterName }));
-      return { items };
+        .map((r) => ({ type: 'BOOKING', requestId: r.id, requestCode: r.code, startAt: r.startAt, endAt: r.endAt, purpose: r.purpose, organizationName: r.organizationName, requesterName: r.requesterName, usage: r.handover?.returnedAt ? 'RETURNED' : r.handover ? 'HANDED_OVER' : r.checkin ? 'CHECKED_IN' : 'APPROVED' }));
+      return { room: { id: m[1], code: roomOf(m[1]).code, name: roomOf(m[1]).name }, items };
     }),
     // Chi tiết phòng kèm danh sách thiết bị, dùng cho ô chọn thiết bị khi báo hỏng.
     route('GET', '/rooms/([^/]+)', (m) => {
