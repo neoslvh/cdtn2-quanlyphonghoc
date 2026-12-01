@@ -146,11 +146,25 @@ function createRequestRepo(prisma) {
     },
 
     /** Hủy phiếu DRAFT hoặc PENDING cùng các bước chưa xử lý. Trả phiếu mới, hoặc null nếu không còn hủy được. */
-    cancelRequest: async (id, reason, now, log) => {
+    /**
+     * Hủy phiếu nháp, đang chờ duyệt, hoặc đã duyệt mà chưa tới giờ bắt đầu và chưa bàn giao. Điều kiện nằm trong lệnh cập nhật
+     * nên hủy cùng lúc với duyệt hay bàn giao thì chỉ một bên thành công. Phiếu đã duyệt được trả lượt đặt (room_booking sang
+     * CANCELLED) để phòng trống lại khung giờ, và notice (nếu có) được gửi cho nhân viên cơ sở vật chất cùng người duyệt của
+     * đơn vị quản lý phòng, trong cùng giao dịch. Trả phiếu sau khi hủy, hoặc null nếu không còn hủy được.
+     */
+    cancelRequest: async (id, reason, now, log, notice) => {
       const ok = await prisma.$transaction(async (tx) => {
-        const { count } = await tx.usageRequest.updateMany({ where: { id, status: { in: ['DRAFT', 'PENDING'] } }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: now } });
+        const { count } = await tx.usageRequest.updateMany({
+          where: { id, OR: [{ status: { in: ['DRAFT', 'PENDING'] } }, { status: 'APPROVED', startAt: { gt: now }, handover: { is: null } }] },
+          data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: now },
+        });
         if (!count) return false;
         await tx.approvalStep.updateMany({ where: { requestId: id, status: { in: ['PENDING', 'WAITING'] } }, data: { status: 'CANCELLED' } });
+        await tx.roomBooking.updateMany({ where: { requestId: id, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+        if (notice) {
+          const to = await tx.user.findMany({ where: { status: 'ACTIVE', OR: [{ role: 'FACILITY_STAFF' }, { role: 'APPROVER', organization: { type: 'FACILITY_UNIT' } }] }, select: { id: true } });
+          if (to.length) await tx.notification.createMany({ data: to.map((u) => ({ userId: u.id, requestId: id, title: notice.title, message: notice.message })) });
+        }
         if (log) await audit(tx, log);
         return true;
       });

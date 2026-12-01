@@ -2,6 +2,7 @@ const path = require('path');
 const { ApiError } = require('../errors');
 const { isUuid, validation } = require('../http');
 const { qrSvg, tokenOf } = require('../qr');
+const { fmtVN } = require('../timeVN');
 const { matchesSignature, reqCode, toRequest } = require('./requestService');
 
 // Tầng service: mã QR (FR-05, SCRUM-10), check-in (FR-18, SCRUM-23), báo hỏng (FR-19, SCRUM-24).
@@ -61,7 +62,7 @@ const notifyUpcoming = (repo, { roomId, now, excludeId, what }) =>
       return 0;
     });
 
-const fmtTime = (d) => d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+const fmtTime = fmtVN;
 
 function createFacilityService({ repo, storage, clock = () => new Date() }) {
   // Phiếu của chính người đăng ký. Phiếu của người khác báo không tìm thấy để không lộ phiếu tồn tại.

@@ -1,7 +1,7 @@
 const path = require('path');
 const { ApiError } = require('../errors');
 const { isUuid, validation } = require('../http');
-const { LATEST_END_MINUTES, addWorkdays, minutesOfDay, sameDay } = require('../timeVN');
+const { LATEST_END_MINUTES, addWorkdays, fmtVN, minutesOfDay, sameDay } = require('../timeVN');
 const { checkRequestBody } = require('../validators/request');
 const { requestPdf } = require('../pdf');
 const { buildChain } = require('../approvalChain');
@@ -234,10 +234,24 @@ function createRequestService({ repo, availability, storage, clock = () => new D
     },
 
     /** Hủy phiếu nháp hoặc đang chờ duyệt (FR-09). Lỗi: NOT_FOUND, INVALID_STATE. */
+    /**
+     * Người đăng ký hủy phiếu của mình: nháp, đang chờ duyệt, hoặc đã duyệt nhưng chưa tới giờ bắt đầu và chưa bàn giao.
+     * Hủy phiếu đã duyệt bắt buộc có lý do, trả phòng về lịch trống và báo Phòng Quản trị cơ sở vật chất.
+     * Lỗi: NOT_FOUND, VALIDATION_ERROR, INVALID_STATE.
+     */
     async cancel(user, id, reason) {
       const before = await owned(user, id);
-      const text = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 500) : 'Người đăng ký hủy yêu cầu';
-      const cancelled = await repo.cancelRequest(id, text, clock(), { userId: user.id, action: 'REQUEST_CANCELLED', entityType: 'usage_request', entityId: id, before: { status: before.status }, after: { status: 'CANCELLED', cancelReason: text } });
+      const given = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+      const now = clock();
+      let notice = null;
+      if (before.status === 'APPROVED') {
+        if (before.handover) throw new ApiError(409, 'INVALID_STATE', 'Phòng đã được bàn giao nên không hủy được yêu cầu.');
+        if (now >= before.startAt) throw new ApiError(409, 'INVALID_STATE', 'Chỉ hủy được yêu cầu đã duyệt trước giờ bắt đầu sử dụng.');
+        if (!given) throw validation([{ field: 'reason', message: 'Nhập lý do hủy yêu cầu đã duyệt.' }]);
+        notice = { title: 'Yêu cầu đã duyệt bị hủy', message: `Người đăng ký đã hủy yêu cầu ${reqCode(before.requestNo)} dùng phòng ${before.room.code} lúc ${fmtVN(before.startAt)}. Lý do: ${given}. Phòng đã trống lại khung giờ này.` };
+      }
+      const text = given || 'Người đăng ký hủy yêu cầu';
+      const cancelled = await repo.cancelRequest(id, text, now, { userId: user.id, action: 'REQUEST_CANCELLED', entityType: 'usage_request', entityId: id, before: { status: before.status }, after: { status: 'CANCELLED', cancelReason: text } }, notice);
       if (!cancelled) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
       return toRequest(cancelled);
     },

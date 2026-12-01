@@ -35,4 +35,7 @@ function addWorkdays(date, n) {
 // Thời điểm kết thúc muộn nhất trong ngày (BR-09).
 const LATEST_END_MINUTES = 21 * 60 + 30;
 
-module.exports = { parts, minutesOfDay, sameDay, fromVN, addWorkdays, LATEST_END_MINUTES };
+// Ngày giờ theo giờ Việt Nam để ghi vào thông báo, ví dụ 08:00 09/11/2026.
+const fmtVN = (d) => d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+
+module.exports = { parts, minutesOfDay, sameDay, fromVN, addWorkdays, fmtVN, LATEST_END_MINUTES };
