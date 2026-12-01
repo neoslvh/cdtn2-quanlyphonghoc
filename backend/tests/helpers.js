@@ -238,6 +238,10 @@ function fakeDb() {
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
+    listHandledApprovals: async ({ orgId, page, pageSize }) => {
+      const all = requests.filter((r) => (r.steps || []).some((s) => s.approverOrgId === orgId && ['APPROVED', 'REJECTED'].includes(s.status))).reverse();
+      return { items: all.slice((page - 1) * pageSize, page * pageSize), total: all.length };
+    },
     listPendingApprovals: async ({ orgId, after, page, pageSize }) => {
       const all = requests.filter((r) => r.status === 'PENDING' && (!after || r.startAt > after) && r.steps.some((s) => s.status === 'PENDING' && (!orgId || s.approverOrgId === orgId))).sort((a, b) => a.submittedAt - b.submittedAt);
       return { items: all.slice((page - 1) * pageSize, page * pageSize), total: all.length };

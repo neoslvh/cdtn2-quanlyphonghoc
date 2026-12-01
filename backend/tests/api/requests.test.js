@@ -34,7 +34,7 @@ describe('phân quyền API yêu cầu (NFR-04)', () => {
     }
   });
 
-  test('xem chi tiết: chủ phiếu, ADMIN, FACILITY_STAFF; người đăng ký khác và APPROVER bị chặn', async () => {
+  test('xem chi tiết: chủ phiếu, ADMIN, FACILITY_STAFF; người đăng ký khác và người duyệt chưa có bước của đơn vị mình bị chặn', async () => {
     const { db, app, body, who } = setup();
     const id = (await request(app).post('/api/requests').set(who).send(body())).body.request.id;
     const get = (auth) => request(app).get(`/api/requests/${id}`).set(auth);
@@ -42,7 +42,8 @@ describe('phân quyền API yêu cầu (NFR-04)', () => {
     expect((await get(login(db, 'ADMIN').auth)).status).toBe(200);
     expect((await get(login(db, 'FACILITY_STAFF').auth)).status).toBe(200);
     expect((await get(login(db, 'REQUESTER').auth)).status).toBe(404);
-    expect((await get(login(db, 'APPROVER').auth)).status).toBe(403);
+    // Phiếu nháp chưa có bước duyệt nên người duyệt nào cũng chưa xem được.
+    expect((await get(login(db, 'APPROVER', '00000000-0000-4000-9000-0000000000a2').auth)).status).toBe(404);
   });
 });
 

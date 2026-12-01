@@ -85,3 +85,14 @@ describe('SCRUM-21: cấu hình quy tắc duyệt', () => {
     expect((await request(ctx.app).patch('/api/approval-rules/khong-co').set(ctx.admin.auth).send({ active: false })).status).toBe(404);
   });
 });
+
+describe('cảnh báo khoảng giờ chưa có quy tắc (FR-16)', () => {
+  test('danh sách quy tắc kèm khoảng giờ chưa phủ; tắt quy tắc buổi tối thì báo 18:00 đến 21:30', async () => {
+    const ctx = setup();
+    const list = () => request(ctx.app).get('/api/approval-rules').set(ctx.admin.auth);
+    expect((await list()).body.uncovered).toEqual([]);
+    const tt = (await list()).body.items.find((r) => r.code === 'TTHTSV_BUOI_TOI');
+    expect((await request(ctx.app).patch(`/api/approval-rules/${tt.id}`).set(ctx.admin.auth).send({ active: false })).status).toBe(200);
+    expect((await list()).body.uncovered).toEqual([{ from: '18:00', to: '21:30' }]);
+  });
+});

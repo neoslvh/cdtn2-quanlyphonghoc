@@ -1,5 +1,5 @@
 // Test đơn vị sinh chuỗi duyệt từ quy tắc (SCRUM-17): mốc giờ biên, ngưỡng số người, thứ tự ưu tiên, bước cuối.
-const { buildChain } = require('../../src/approvalChain');
+const { buildChain, uncoveredWindows } = require('../../src/approvalChain');
 const { fromVN } = require('../../src/timeVN');
 
 const PDT = { id: 'pdt', name: 'Phòng Đào tạo' };
@@ -46,5 +46,28 @@ describe('chuỗi duyệt theo BR-03 đến BR-06', () => {
     expect(chain(req(19, 0, 20, 0, 150), both)).toEqual(['Ban Giám hiệu', 'Phòng Quản trị cơ sở vật chất']);
     expect(chain(req(19, 0, 20, 0, 50), both)).toEqual(['Phòng Quản trị cơ sở vật chất']);
     expect(chain(req(8, 0, 10, 0, 150), both)).toEqual(['Phòng Quản trị cơ sở vật chất']);
+  });
+});
+
+describe('khoảng giờ chưa có quy tắc khung giờ phủ (FR-16)', () => {
+  test('bộ quy tắc mặc định phủ kín 07:00 đến 21:30', () => {
+    expect(uncoveredWindows(RULES)).toEqual([]);
+  });
+
+  test('tắt quy tắc buổi tối thì hở 18:00 đến 21:30; quy tắc có điều kiện số người không tính là phủ', () => {
+    const off = RULES.map((r) => (r.code === 'TT' ? { ...r, active: false } : r));
+    expect(uncoveredWindows(off)).toEqual([{ from: '18:00', to: '21:30' }]);
+    const big = { code: 'X', priority: 5, condition: { timeFrom: '18:00', timeTo: '21:30', minParticipants: 100 }, targetOrg: BGH, active: true };
+    expect(uncoveredWindows([...off, big])).toEqual([{ from: '18:00', to: '21:30' }]);
+  });
+
+  test('nhiều khoảng hở, quy tắc chồng nhau và vượt biên được gộp đúng', () => {
+    const rules = [
+      { code: 'A', priority: 1, condition: { timeFrom: '06:00', timeTo: '09:00' }, targetOrg: PDT, active: true },
+      { code: 'B', priority: 2, condition: { timeFrom: '08:00', timeTo: '11:00' }, targetOrg: PDT, active: true },
+      { code: 'C', priority: 3, condition: { timeFrom: '13:00', timeTo: '23:00' }, targetOrg: TT, active: true },
+    ];
+    expect(uncoveredWindows(rules)).toEqual([{ from: '11:00', to: '13:00' }]);
+    expect(uncoveredWindows([])).toEqual([{ from: '07:00', to: '21:30' }]);
   });
 });

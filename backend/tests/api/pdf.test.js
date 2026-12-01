@@ -49,12 +49,13 @@ describe('SCRUM-20: tải phiếu PDF', () => {
     expect([res.status, res.body.error.code, res.body.error.message]).toEqual([409, 'INVALID_STATE', 'Chỉ xuất phiếu PDF khi yêu cầu đã được duyệt hoàn tất.']);
   });
 
-  test('phiếu của người khác báo không tìm thấy; người duyệt không có quyền tải', async () => {
+  test('phiếu của người khác báo không tìm thấy; người duyệt của đơn vị có bước trong phiếu tải được, đơn vị khác thì không', async () => {
     const ctx = setup();
     const id = await submitted(ctx);
     ctx.db.requests.find((r) => r.id === id).status = 'APPROVED';
     expect((await request(ctx.app).get(`/api/requests/${id}/pdf`).set(ctx.stranger.auth)).status).toBe(404);
-    expect((await request(ctx.app).get(`/api/requests/${id}/pdf`).set(ctx.pdt.auth)).status).toBe(403);
+    expect((await pdfOf(request(ctx.app).get(`/api/requests/${id}/pdf`).set(ctx.pdt.auth))).status).toBe(200);
+    expect((await request(ctx.app).get(`/api/requests/${id}/pdf`).set(login(ctx.db, 'APPROVER', '00000000-0000-4000-9000-0000000000a3').auth)).status).toBe(404);
     expect((await request(ctx.app).get('/api/requests/khong-co/pdf').set(ctx.requester.auth)).status).toBe(404);
   });
 });

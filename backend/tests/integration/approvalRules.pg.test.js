@@ -41,14 +41,15 @@ maybe('quy tắc duyệt trên PostgreSQL thật', () => {
   };
 
   test('migration và seed có ba quy tắc mặc định và đơn vị Trung tâm Hỗ trợ Sinh viên; chuỗi duyệt đúng theo khung giờ', async () => {
-    const list = await rules.list();
+    const { items: list, uncovered } = await rules.list();
     expect(list.filter((r) => ['PDT_HANH_CHINH', 'TTHTSV_BUOI_TOI', 'BGH_TU_200'].includes(r.code)).map((r) => r.targetOrg.name)).toEqual(['Phòng Đào tạo', 'Trung tâm Hỗ trợ Sinh viên', 'Ban Giám hiệu']);
+    expect(uncovered).toEqual([]);
     expect(await submit(8, 9)).toEqual(['Phòng Đào tạo', 'Phòng Quản trị cơ sở vật chất']);
     expect(await submit(18, 20)).toEqual(['Trung tâm Hỗ trợ Sinh viên', 'Phòng Quản trị cơ sở vật chất']);
   });
 
   test('sửa ngưỡng lưu vào condition_json, có nhật ký; phiếu gửi sau áp dụng ngay', async () => {
-    const bgh = (await rules.list()).find((r) => r.code === 'BGH_TU_200');
+    const bgh = (await rules.list()).items.find((r) => r.code === 'BGH_TU_200');
     await rules.update(admin, bgh.id, { condition: { minParticipants: 40 }, priority: 5 });
     expect((await prisma.approvalRule.findUnique({ where: { id: bgh.id } })).conditionJson).toEqual({ minParticipants: 40 });
     await expect(submit(10, 11, 45)).rejects.toMatchObject({ code: 'ATTACHMENT_REQUIRED', message: 'Hoạt động từ 40 người trở lên cần đính kèm văn bản của Ban Giám hiệu.' });
