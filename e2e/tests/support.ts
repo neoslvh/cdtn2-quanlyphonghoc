@@ -70,7 +70,7 @@ export async function createRequest(
     data: { organizationId: orgs.find((o: { name: string }) => o.name === 'Khoa Công nghệ thông tin').id, roomId: rooms.find((r: { code: string }) => r.code === room).id, purpose, startAt: at(hour), endAt: at(hour + hours), participantCount },
   });
   if (res.status() !== 201) throw new Error(`Tạo phiếu thất bại: ${res.status()} ${await res.text()}`);
-  const r = (await res.json()).request as { id: string; code: string; steps: { organizationName: string; status: string }[] };
+  const r = (await res.json()).request as { id: string; code: string; startAt: string; endAt: string; steps: { organizationName: string; status: string }[] };
   created.requests.push(r.id);
   if (!submit) return r;
   const sent = await request.post(`/api/requests/${r.id}/submit`, { headers });
@@ -94,19 +94,51 @@ export async function createApprover(request: APIRequestContext, orgName: string
 }
 
 /** Duyệt hết các bước của một phiếu qua API: Phòng Đào tạo bằng tài khoản mẫu, bước cuối bằng người duyệt cơ sở vật chất. */
+// Tài khoản duyệt của các đơn vị không có tài khoản mẫu (ví dụ Trung tâm Hỗ trợ Sinh viên), tạo một lần cho mỗi lần chạy.
+const extraApprovers: Record<string, string> = {};
+
+/**
+ * Duyệt lần lượt mọi bước của phiếu bằng tài khoản của đúng đơn vị: chuỗi duyệt sinh từ quy tắc nên phiếu sau 18:00 đi
+ * Trung tâm Hỗ trợ Sinh viên thay Phòng Đào tạo (SCRUM-17). facilityEmail là tài khoản duyệt của Phòng Quản trị cơ sở vật chất.
+ */
 export async function approveAll(request: APIRequestContext, id: string, facilityEmail: string) {
-  for (const email of [ACCOUNTS.approver.email, facilityEmail]) {
+  const known: Record<string, string> = { 'Phòng Đào tạo': ACCOUNTS.approver.email, 'Trung tâm Hỗ trợ Sinh viên': 'tthtsv@qlphong.local', 'Phòng Quản trị cơ sở vật chất': facilityEmail };
+  const requester = bearer(await apiToken(request, ACCOUNTS.requester.email));
+  for (;;) {
+    const r = (await (await request.get(`/api/requests/${id}`, { headers: requester })).json()).request;
+    const step = r.steps.find((s: { status: string }) => s.status === 'PENDING');
+    if (!step) return;
+    const org = step.organizationName as string;
+    const email = known[org] || (extraApprovers[org] ||= await createApprover(request, org));
     const res = await request.post(`/api/requests/${id}/approve`, { headers: bearer(await apiToken(request, email)), data: {} });
     if (res.status() !== 200) throw new Error(`Duyệt thất bại: ${res.status()} ${await res.text()}`);
   }
 }
 
-/** Hủy các phiếu còn nháp hoặc đang duyệt và khóa các tài khoản thử đã tạo. Phiếu đã duyệt giữ lại vì không hủy được qua API. */
+/** Mã token in dưới hình QR của phòng (dòng chữ thứ hai trong ảnh SVG). */
+export async function roomQrToken(request: APIRequestContext, roomId: string) {
+  const svg = await (await request.get(`/api/rooms/${roomId}/qr`, { headers: bearer(await apiToken(request, ACCOUNTS.facility.email)) })).text();
+  return /<text[^>]*>[^<]*<\/text><text[^>]*>([^<]+)<\/text>/.exec(svg)![1];
+}
+
+/**
+ * Đưa phiếu đã duyệt vào trạng thái đang dùng phòng theo đúng thứ tự: nhân viên cơ sở vật chất mẫu bàn giao, người đăng ký
+ * mẫu check-in bằng mã QR của phòng. Phiếu phải đang trong khung giờ check-in (dời giờ bằng E2E_PSQL trước khi gọi).
+ */
+export async function handOverAndCheckin(request: APIRequestContext, id: string, roomId: string) {
+  const handed = await request.post(`/api/requests/${id}/handover`, { headers: bearer(await apiToken(request, ACCOUNTS.facility.email)), data: {} });
+  if (handed.status() !== 200) throw new Error(`Bàn giao thất bại: ${handed.status()} ${await handed.text()}`);
+  const qrToken = await roomQrToken(request, roomId);
+  const checked = await request.post(`/api/requests/${id}/checkin`, { headers: bearer(await apiToken(request, ACCOUNTS.requester.email)), data: { qrToken } });
+  if (checked.status() !== 200) throw new Error(`Check-in thất bại: ${checked.status()} ${await checked.text()}`);
+}
+
+/** Hủy các phiếu thử (nháp, đang duyệt, đã duyệt mà chưa tới giờ để trả phòng) và khóa các tài khoản thử đã tạo. */
 export async function cleanupCreated(request: APIRequestContext, extraUsers: string[] = []) {
   const requester = bearer(await apiToken(request, ACCOUNTS.requester.email));
   for (const id of created.requests.splice(0)) {
     const res = await request.post(`/api/requests/${id}/cancel`, { headers: requester, data: { reason: 'Dọn dữ liệu kiểm thử' } });
-    // 409 là phiếu đã duyệt hoặc đã hủy, không hủy được nữa nên bỏ qua.
+    // 409 là phiếu đã hủy, đã bàn giao hoặc đã tới giờ, không hủy được nữa nên bỏ qua.
     if (!res.ok() && res.status() !== 409) console.warn(`Không dọn được phiếu ${id}: ${res.status()}`);
   }
   const admin = bearer(await apiToken(request, ACCOUNTS.admin.email));

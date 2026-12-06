@@ -1,7 +1,7 @@
 const { ApiError, isUniqueViolation } = require('../errors');
 const { isUuid, validation } = require('../http');
 const { checkRoom, checkRoomFilter } = require('../validators/room');
-const { toEquipment } = require('./facilityService');
+const { notifyUpcoming, toEquipment } = require('./facilityService');
 
 // Tầng service: toàn bộ quy tắc nghiệp vụ về phòng. Không biết gì về HTTP hay SQL, nhận repo qua constructor
 // nên kiểm thử được bằng repo giả, không cần cơ sở dữ liệu.
@@ -17,6 +17,7 @@ const toRoom = (r) => ({
   capacity: r.capacity,
   status: r.status,
   equipment: r.equipment || {},
+  unavailableEquipment: r.unavailableEquipment || 0,
 });
 
 // Mã tòa là phần đầu của mã phòng, ví dụ A.10.01 thuộc tòa A.
@@ -25,7 +26,9 @@ const buildingCode = (roomCode) => roomCode.split('.')[0].toUpperCase();
 const dupCode = () => validation([{ field: 'code', message: 'Mã phòng đã tồn tại.' }]);
 const notFound = () => new ApiError(404, 'NOT_FOUND', 'Không tìm thấy phòng.');
 
-function createRoomService(repo) {
+const STATUS_TEXT = { UNAVAILABLE: 'ngừng sử dụng', MAINTENANCE: 'bảo trì' };
+
+function createRoomService(repo, clock = () => new Date()) {
   return {
     /**
      * Danh sách phòng, lọc theo cơ sở, loại, trạng thái, từ khóa.
@@ -97,6 +100,10 @@ function createRoomService(repo) {
       }
       if (!current.campus) await repo.setBuildingCampus(current.buildingId, campus);
       const updated = await repo.updateRoom(current.id, data, actor && ((r) => ({ userId: actor.id, action: 'ROOM_UPDATED', entityType: 'room', entityId: current.id, before: { name: current.name, capacity: current.capacity, status: current.status, roomType: current.roomType }, after: { name: r.name, capacity: r.capacity, status: r.status, roomType: r.roomType } })));
+      // Phòng từ Sẵn sàng sang Bảo trì hoặc Ngừng sử dụng thì báo các phiếu đã duyệt sắp dùng phòng (FR-20).
+      if (current.status === 'AVAILABLE' && updated.status !== 'AVAILABLE') {
+        await notifyUpcoming(repo, { roomId: current.id, now: clock(), what: `Phòng ${current.code} chuyển sang ${STATUS_TEXT[updated.status]}.` });
+      }
       return toRoom(updated);
     },
   };

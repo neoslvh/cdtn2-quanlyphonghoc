@@ -12,6 +12,7 @@ const include = {
   attachments: { orderBy: { createdAt: 'asc' } },
   steps: { include: { approverOrg: { select: { name: true } } }, orderBy: { stepNo: 'asc' } },
   checkin: { select: { checkedInAt: true, result: true } },
+  handover: { include: { handedBy: { select: { fullName: true } }, returner: { select: { fullName: true } } } },
 };
 
 // Phiếu từ Prisma sang dạng phẳng mà service dùng.
@@ -78,6 +79,16 @@ function createRequestRepo(prisma) {
       return { items: rows.map(flatRequest), total };
     },
 
+    /** Phiếu có bước của đơn vị đã đồng ý hoặc từ chối, mới gửi trước. Trả { items, total }. */
+    listHandledApprovals: async ({ orgId, page, pageSize }) => {
+      const where = { steps: { some: { approverOrgId: orgId, status: { in: ['APPROVED', 'REJECTED'] } } } };
+      const [rows, total] = await Promise.all([
+        prisma.usageRequest.findMany({ where, include, orderBy: { submittedAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+        prisma.usageRequest.count({ where }),
+      ]);
+      return { items: rows.map(flatRequest), total };
+    },
+
     /**
      * BR-07: chuyển các yêu cầu PENDING đã đến giờ bắt đầu sang EXPIRED trong một giao dịch, hủy các bước còn chờ,
      * gửi thông báo cho người đăng ký và ghi nhật ký (người thực hiện là hệ thống). Một lệnh UPDATE ... RETURNING có điều kiện
@@ -99,6 +110,24 @@ function createRequestRepo(prisma) {
         return done;
       }, TX),
 
+    /** Phiếu khác đang chờ duyệt cùng phòng và giao khung giờ, gửi sớm trước. Phiếu chờ duyệt chưa giữ phòng nên có thể tranh nhau. */
+    listCompetingRequests: ({ id, roomId, startAt, endAt }) =>
+      prisma.usageRequest.findMany({
+        where: { id: { not: id }, roomId, status: 'PENDING', startAt: { lt: endAt }, endAt: { gt: startAt } },
+        select: { id: true, requestNo: true, startAt: true, endAt: true },
+        orderBy: { submittedAt: 'asc' },
+      }),
+
+    /** Một thông báo cho người đăng ký của mỗi phiếu đã duyệt sắp dùng phòng (bắt đầu sau now). Trả số phiếu được báo. */
+    notifyUpcomingInRoom: async ({ roomId, now, excludeId, title, message }) => {
+      const rows = await prisma.usageRequest.findMany({
+        where: { roomId, status: 'APPROVED', startAt: { gt: now }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+        select: { id: true, requestNo: true, requesterId: true, startAt: true },
+      });
+      if (rows.length) await prisma.notification.createMany({ data: rows.map((r) => ({ userId: r.requesterId, requestId: r.id, title, message: message(r) })) });
+      return rows.length;
+    },
+
     addAttachment: (requestId, data) => prisma.requestAttachment.create({ data: { requestId, ...data } }),
 
     /**
@@ -117,11 +146,25 @@ function createRequestRepo(prisma) {
     },
 
     /** Hủy phiếu DRAFT hoặc PENDING cùng các bước chưa xử lý. Trả phiếu mới, hoặc null nếu không còn hủy được. */
-    cancelRequest: async (id, reason, now, log) => {
+    /**
+     * Hủy phiếu nháp, đang chờ duyệt, hoặc đã duyệt mà chưa tới giờ bắt đầu và chưa bàn giao. Điều kiện nằm trong lệnh cập nhật
+     * nên hủy cùng lúc với duyệt hay bàn giao thì chỉ một bên thành công. Phiếu đã duyệt được trả lượt đặt (room_booking sang
+     * CANCELLED) để phòng trống lại khung giờ, và notice (nếu có) được gửi cho nhân viên cơ sở vật chất cùng người duyệt của
+     * đơn vị quản lý phòng, trong cùng giao dịch. Trả phiếu sau khi hủy, hoặc null nếu không còn hủy được.
+     */
+    cancelRequest: async (id, reason, now, log, notice) => {
       const ok = await prisma.$transaction(async (tx) => {
-        const { count } = await tx.usageRequest.updateMany({ where: { id, status: { in: ['DRAFT', 'PENDING'] } }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: now } });
+        const { count } = await tx.usageRequest.updateMany({
+          where: { id, OR: [{ status: { in: ['DRAFT', 'PENDING'] } }, { status: 'APPROVED', startAt: { gt: now }, handover: { is: null } }] },
+          data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: now },
+        });
         if (!count) return false;
         await tx.approvalStep.updateMany({ where: { requestId: id, status: { in: ['PENDING', 'WAITING'] } }, data: { status: 'CANCELLED' } });
+        await tx.roomBooking.updateMany({ where: { requestId: id, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+        if (notice) {
+          const to = await tx.user.findMany({ where: { status: 'ACTIVE', OR: [{ role: 'FACILITY_STAFF' }, { role: 'APPROVER', organization: { type: 'FACILITY_UNIT' } }] }, select: { id: true } });
+          if (to.length) await tx.notification.createMany({ data: to.map((u) => ({ userId: u.id, requestId: id, title: notice.title, message: notice.message })) });
+        }
         if (log) await audit(tx, log);
         return true;
       });

@@ -4,19 +4,25 @@ const { authRoutes } = require('./auth');
 const { ApiError } = require('./errors');
 const { createGuards } = require('./guards');
 const { approvalRoutes } = require('./routes/approvals');
+const { approvalRuleRoutes } = require('./routes/approvalRules');
 const { auditRoutes } = require('./routes/audit');
 const { availabilityRoutes } = require('./routes/availability');
+const { equipmentRoutes } = require('./routes/equipment');
 const { facilityRoutes } = require('./routes/facility');
 const { notificationRoutes } = require('./routes/notifications');
+const { reportRoutes } = require('./routes/reports');
 const { requestRoutes } = require('./routes/requests');
 const { roomRoutes } = require('./routes/rooms');
 const { scheduleRoutes } = require('./routes/schedule');
 const { createDiskStorage } = require('./storage');
 const { createApprovalService } = require('./services/approvalService');
+const { createApprovalRuleService } = require('./services/approvalRuleService');
 const { createAuditService } = require('./services/auditService');
 const { createAvailabilityService } = require('./services/availabilityService');
+const { createEquipmentService } = require('./services/equipmentService');
 const { createFacilityService } = require('./services/facilityService');
 const { createNotificationService } = require('./services/notificationService');
+const { createReportService } = require('./services/reportService');
 const { createRequestService } = require('./services/requestService');
 const { createScheduleService } = require('./services/scheduleService');
 const { createRoomService } = require('./services/roomService');
@@ -45,8 +51,11 @@ function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcrypt
   app.use('/api', approvalRoutes({ service: createApprovalService({ repo: db, availability, clock }), guards }));
   app.use('/api', scheduleRoutes({ service: createScheduleService({ repo: db, availability }), guards }));
   app.use('/api', notificationRoutes({ service: createNotificationService(db), guards }));
+  app.use('/api', approvalRuleRoutes({ service: createApprovalRuleService({ repo: db }), guards }));
+  app.use('/api', reportRoutes({ service: createReportService({ repo: db }), guards }));
   app.use('/api', auditRoutes({ service: createAuditService(db), guards }));
-  app.use('/api', roomRoutes({ service: createRoomService(db), guards }));
+  app.use('/api', roomRoutes({ service: createRoomService(db, clock), guards }));
+  app.use('/api', equipmentRoutes({ service: createEquipmentService({ repo: db, clock }), guards }));
   app.use('/api', facilityRoutes({ service: createFacilityService({ repo: db, storage, clock }), guards }));
 
   // API không tồn tại luôn trả JSON, không được rơi vào fallback React khi deploy chung một service.

@@ -201,7 +201,29 @@ describe('duyệt yêu cầu', () => {
     const done = (await call('POST', `/requests/${r.id}/approve`, {})).request;
     expect([done.status, done.steps.map((s) => s.status)]).toEqual(['APPROVED', ['APPROVED', 'APPROVED']]);
     expect((await call('GET', '/approvals')).items.map((x) => x.id)).not.toContain(r.id);
+    expect((await call('GET', '/approvals?scope=handled')).items.map((x) => x.id)).toContain(r.id);
     await fails(call('POST', `/requests/${r.id}/approve`, {}), 409, 'INVALID_STATE');
+  });
+
+  test('hai phiếu chờ duyệt cùng phòng giao giờ thấy nhau trong competing, phiếu đã duyệt thì không còn', async () => {
+    const a = await pending(81);
+    const b = await pending(81);
+    expect(b.competing.map((x) => x.id)).toEqual([a.id]);
+    expect((await call('GET', `/requests/${a.id}`)).request.competing.map((x) => x.id)).toEqual([b.id]);
+    await call('POST', `/requests/${a.id}/approve`, {});
+    await call('POST', `/requests/${a.id}/approve`, {});
+    expect((await call('GET', `/requests/${a.id}`)).request.competing).toBeUndefined();
+  });
+
+  test('hủy phiếu đã duyệt trước giờ bắt đầu: bắt buộc lý do, hủy xong phòng trống lại', async () => {
+    const r = await pending(82);
+    await call('POST', `/requests/${r.id}/approve`, {});
+    await call('POST', `/requests/${r.id}/approve`, {});
+    const err = await fails(call('POST', `/requests/${r.id}/cancel`, { reason: ' ' }), 400, 'VALIDATION_ERROR');
+    expect(err.details[0].field).toBe('reason');
+    const { request } = await call('POST', `/requests/${r.id}/cancel`, { reason: 'Hoãn' });
+    expect(request).toMatchObject({ status: 'CANCELLED', cancelReason: 'Hoãn' });
+    await fails(call('POST', `/requests/${r.id}/cancel`, { reason: 'Hoãn' }), 409, 'INVALID_STATE');
   });
 
   test('từ chối bắt buộc có lý do, phiếu thành Từ chối và các bước sau bị hủy', async () => {

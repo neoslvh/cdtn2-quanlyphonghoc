@@ -11,6 +11,25 @@ const NAME = { PROJECTOR: 'Máy chiếu', MICROPHONE: 'Micro', AUDIO: 'Loa', AIR
 export const EQUIPMENT_TYPES = Object.keys(PREFIX);
 const STATUSES = ['GOOD', 'BROKEN', 'MAINTENANCE'];
 
+// Khoảng giờ kết thúc trong (07:00, 21:30] chưa có quy tắc khung giờ đang bật phủ, như approvalChain.uncoveredWindows ở máy chủ.
+const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const toHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+function uncovered(rules) {
+  const spans = rules
+    .filter((r) => r.active && (r.condition.timeFrom || r.condition.timeTo) && !r.condition.minParticipants)
+    .map((r) => [Math.max(420, r.condition.timeFrom ? toMin(r.condition.timeFrom) : 0), Math.min(1290, r.condition.timeTo ? toMin(r.condition.timeTo) : 1440)])
+    .filter(([a, b]) => a < b)
+    .sort((x, y) => x[0] - y[0]);
+  const gaps = [];
+  let at = 420;
+  for (const [a, b] of spans) {
+    if (a > at) gaps.push({ from: toHHMM(at), to: toHHMM(a) });
+    at = Math.max(at, b);
+  }
+  if (at < 1290) gaps.push({ from: toHHMM(at), to: '21:30' });
+  return gaps;
+}
+
 const roomToken = (r) => `qr-room-${r.code}`;
 // Thiết bị sinh từ số lượng thiết bị của từng phòng trong dữ liệu giả.
 export const equipment = rooms.flatMap((r) =>
@@ -124,8 +143,8 @@ export function facilityRoutes(route) {
         .filter((r) => r.status === 'APPROVED' && r.room.id === m[1])
         .filter((r) => (!from || dayjs(r.endAt).isAfter(from)) && (!to || dayjs(r.startAt).isBefore(to)))
         .sort((a, b) => a.startAt.localeCompare(b.startAt))
-        .map((r) => ({ requestId: r.id, requestCode: r.code, startAt: r.startAt, endAt: r.endAt, purpose: r.purpose, requesterName: r.requesterName }));
-      return { items };
+        .map((r) => ({ type: 'BOOKING', requestId: r.id, requestCode: r.code, startAt: r.startAt, endAt: r.endAt, purpose: r.purpose, organizationName: r.organizationName, requesterName: r.requesterName, usage: r.handover?.returnedAt ? 'RETURNED' : r.handover ? 'HANDED_OVER' : r.checkin ? 'CHECKED_IN' : 'APPROVED' }));
+      return { room: { id: m[1], code: roomOf(m[1]).code, name: roomOf(m[1]).name }, items };
     }),
     // Chi tiết phòng kèm danh sách thiết bị, dùng cho ô chọn thiết bị khi báo hỏng.
     route('GET', '/rooms/([^/]+)', (m) => {
@@ -139,6 +158,8 @@ export function facilityRoutes(route) {
       const r = findReq(m[1]);
       if (r.status !== 'APPROVED') throw invalid('Chỉ check-in được yêu cầu đã duyệt.');
       if (r.checkin) throw invalid('Yêu cầu này đã check-in.');
+      if (!r.handover) throw invalid('Phòng chưa được bàn giao. Liên hệ nhân viên cơ sở vật chất nhận phòng rồi check-in.');
+      if (r.handover.returnedAt) throw invalid('Phòng đã nhận trả nên không check-in được nữa.');
       const token = String((b && b.qrToken) || '').trim();
       if (!token) throw bad([{ field: 'qrToken', message: 'Quét hoặc nhập mã QR của phòng.' }]);
       if (token !== roomToken(roomOf(r.room.id))) throw invalid(`Mã QR không phải của phòng ${r.room.code}.`);
@@ -179,6 +200,8 @@ export function facilityRoutes(route) {
       if (image && !/\.(png|jpe?g)$/i.test(image.name)) throw new ApiError(415, 'UNSUPPORTED_FILE_TYPE', 'Ảnh minh chứng chỉ nhận PNG hoặc JPG.');
       if (details.length) throw bad(details);
       if (r.status !== 'APPROVED') throw invalid('Chỉ báo hỏng trong yêu cầu đã duyệt.');
+      if (!r.checkin) throw invalid('Cần check-in tại phòng trước khi báo hỏng thiết bị.');
+      if (r.handover && r.handover.returnedAt) throw invalid('Phòng đã nhận trả nên không báo hỏng được nữa.');
       if (e.roomId !== r.room.id) throw bad([{ field: 'equipmentId', message: `Thiết bị không thuộc phòng ${r.room.code}.` }]);
       e.status = 'BROKEN';
       const i = { id: nextId('inc'), requestId: r.id, equipmentId: e.id, description, imageName: image ? image.name : null, status: 'OPEN', createdAt: dayjs().format() };
@@ -210,7 +233,7 @@ export function facilityRoutes(route) {
     }),
 
     // ---- Quy tắc duyệt (FR-16)
-    route('GET', '/approval-rules', () => ({ items: approvalRules.slice().sort((a, b) => a.priority - b.priority) })),
+    route('GET', '/approval-rules', () => ({ items: approvalRules.slice().sort((a, b) => a.priority - b.priority), uncovered: uncovered(approvalRules) })),
     route('POST', '/approval-rules', (m, q, b) => {
       const rule = { id: nextId('rule'), active: true };
       saveRule(rule, b || {});
@@ -228,7 +251,7 @@ export function facilityRoutes(route) {
       const from = q.get('from') ? dayjs(q.get('from')) : null;
       const to = q.get('to') ? dayjs(q.get('to')) : null;
       const inRange = requests.filter((r) => (!from || !dayjs(r.startAt).isBefore(from)) && (!to || dayjs(r.startAt).isBefore(to)));
-      const byStatus = { DRAFT: 0, PENDING: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0 };
+      const byStatus = { DRAFT: 0, PENDING: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0, EXPIRED: 0 };
       inRange.forEach((r) => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
       const usage = new Map();
       for (const r of inRange.filter((x) => x.status === 'APPROVED')) {
@@ -241,6 +264,17 @@ export function facilityRoutes(route) {
         requests: { total: inRange.length, byStatus },
         brokenEquipment: equipment.filter((e) => e.status !== 'GOOD').length,
         openIncidents: incidents.filter((i) => i.status !== 'RESOLVED').length,
+        incidents: (() => {
+          const inR = incidents.filter((i) => (!from || !dayjs(i.createdAt).isBefore(from)) && (!to || dayjs(i.createdAt).isBefore(to)));
+          const map = new Map();
+          for (const i of inR) {
+            const e = findEq(i.equipmentId);
+            const row = map.get(e.id) || { assetCode: e.assetCode, name: e.name, roomCode: e.roomId ? roomOf(e.roomId).code : null, reports: 0 };
+            row.reports += 1;
+            map.set(e.id, row);
+          }
+          return { reports: inR.length, equipmentCount: map.size, equipment: [...map.values()].sort((a, b) => b.reports - a.reports) };
+        })(),
         roomUsage: [...usage.values()].sort((a, b) => b.hours - a.hours),
       };
     }),

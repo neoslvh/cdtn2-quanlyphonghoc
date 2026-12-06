@@ -4,7 +4,7 @@ import { Alert, Button, DatePicker, Form, Input, InputNumber, Result, Select, Ta
 import dayjs from 'dayjs';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { ConflictAlert, StepsView, fmtRange } from '../components';
+import { CompetingAlert, ConflictAlert, StepsView, fmtRange } from '../components';
 import { EQUIPMENT, REQUEST_STATUS } from '../constants';
 
 // WF-03: phiếu đề xuất sử dụng phòng (FR-07). Lưu nháp chỉ kiểm tra định dạng, gửi mới kiểm tra toàn bộ quy tắc ở máy chủ.
@@ -155,6 +155,7 @@ export default function RequestForm() {
             <Button key="new" onClick={() => navigate('/rooms/search')}>Tra cứu phòng khác</Button>,
           ]}
         />
+        <CompetingAlert items={sent.competing} />
         <div className="panel">
           <h2>Tiến độ duyệt</h2>
           <StepsView steps={sent.steps} />

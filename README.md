@@ -52,7 +52,8 @@ Mật khẩu mặc định của ba tài khoản dưới đây là `Demo@12345` 
 |---|---|
 | admin@qlphong.local | ADMIN, duyệt tài khoản tại mục Tài khoản |
 | csvc@qlphong.local | FACILITY_STAFF |
-| daotao@qlphong.local | APPROVER |
+| daotao@qlphong.local | APPROVER, Phòng Đào tạo (phiếu giờ hành chính) |
+| tthtsv@qlphong.local | APPROVER, Trung tâm Hỗ trợ Sinh viên (phiếu sau 18:00) |
 
 Tài khoản do quản trị viên cấp (FR-01, US-17): ADMIN vào mục Tài khoản, chọn Thêm tài khoản, hệ thống sinh mật khẩu tạm và chỉ hiện một lần. Người dùng bắt buộc đổi mật khẩu ở lần đăng nhập đầu, cũng như sau khi ADMIN đặt lại mật khẩu. Hiện chưa tích hợp được tài khoản của trường nên không dùng đăng nhập một lần (SSO).
 
@@ -117,7 +118,7 @@ npm install
 npx playwright test
 ```
 
-Đổi địa chỉ hệ thống bằng biến `E2E_BASE_URL` (mặc định http://localhost:8080). Đặt `E2E_CHANNEL=msedge` để chạy trên Edge, `E2E_PERF_LIMIT_MS` để nới ngưỡng thời gian của ca hiệu năng TC-NFR03-01 (mặc định 3000) khi chạy trên máy chậm. Bốn ca cho các trang chờ API chạy trên dữ liệu giả: dựng giao diện với `VITE_API_MOCK=true` rồi chạy với `E2E_MOCK=1`. Báo cáo xem bằng `npm run report`. CI chạy unit, API, tích hợp PostgreSQL, build và test giao diện, kiểm thử script Jira; bộ Playwright chạy tay vì cần dựng cả hệ thống.
+Đổi địa chỉ hệ thống bằng biến `E2E_BASE_URL` (mặc định http://localhost:8080). Đặt `E2E_CHANNEL=msedge` để chạy trên Edge, `E2E_PERF_LIMIT_MS` để nới ngưỡng thời gian của ca hiệu năng TC-NFR03-01 (mặc định 3000) khi chạy trên máy chậm. Bốn ca cho các trang chờ API chạy trên dữ liệu giả: dựng giao diện với `VITE_API_MOCK=true` rồi chạy với `E2E_MOCK=1`. Đặt `E2E_PSQL` (lệnh psql tới cơ sở dữ liệu kiểm thử, ví dụ `docker compose exec -T db psql -U qlphong -d qlphong`) để chạy thêm các ca cần dời giờ phiếu về hiện tại: check-in, báo hỏng, nhắc phòng chưa nhận trả. Báo cáo xem bằng `npm run report`. CI chạy unit, API, tích hợp PostgreSQL, build và test giao diện, kiểm thử script Jira, và bộ Playwright trên cơ sở dữ liệu mới dựng từ migration và seed (job E2E, backend phục vụ luôn bản build giao diện); khi lỗi, báo cáo Playwright và log backend được lưu thành artifact `playwright-report`.
 
 ## 5. Quy trình làm việc nhóm
 

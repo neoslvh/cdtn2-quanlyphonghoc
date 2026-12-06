@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, PASSWORD, apiToken, cleanupCreated, createRequest, loginAs, pickRange, runTag, stamp, workdaysAhead } from './support';
+import { ACCOUNTS, PASSWORD, apiToken, cleanupCreated, createApprover, createRequest, loginAs, pickRange, runTag, stamp, workdaysAhead } from './support';
 
 // Các test case trong TestCase_QuanLyPhongHoc_ThietBi.xlsx chưa có kiểm thử tự động ở các spec khác.
 // Tên mỗi test bắt đầu bằng mã test case để đối chiếu với file Excel.
@@ -52,10 +52,15 @@ test.describe('E2E-14 kiểm thử theo test case', () => {
     expect(r.steps.map((s) => s.organizationName)).toEqual(['Phòng Đào tạo', 'Phòng Quản trị cơ sở vật chất']);
   });
 
-  // BR-04 chưa được backend cài đặt: chuỗi duyệt đang cố định trong mã (SCRUM-17). Bật lại khi có quy tắc duyệt.
-  test.fixme('TC-FR12-02 hoạt động sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên', async ({ request }) => {
-    const r = await createRequest(request, { purpose: `Buổi tối ${runTag()}`, daysAhead: 91, hour: 19, room: 'B.05.04' });
-    expect(r.steps.map((s) => s.organizationName)).toContain('Trung tâm Hỗ trợ Sinh viên');
+  // BR-04 (SCRUM-17): hoạt động sau 18:00 do Trung tâm Hỗ trợ Sinh viên xác nhận thay Phòng Đào tạo.
+  test('TC-FR12-02 hoạt động sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên, trung tâm duyệt xong thì sang bước cuối', async ({ request }) => {
+    const r = await createRequest(request, { purpose: `Buổi tối ${runTag()}`, daysAhead: farDay(), hour: 19, room: 'B.05.04' });
+    expect(r.steps.map((s) => s.organizationName)).toEqual(['Trung tâm Hỗ trợ Sinh viên', 'Phòng Quản trị cơ sở vật chất']);
+    const tt = await createApprover(request, 'Trung tâm Hỗ trợ Sinh viên');
+    const pdt = await request.post(`/api/requests/${r.id}/approve`, { headers: bearer(await apiToken(request, ACCOUNTS.approver.email)), data: {} });
+    expect(pdt.status()).toBe(403);
+    const ok = await request.post(`/api/requests/${r.id}/approve`, { headers: bearer(await apiToken(request, tt)), data: {} });
+    expect((await ok.json()).request.steps.map((s: { status: string }) => s.status)).toEqual(['APPROVED', 'PENDING']);
   });
 
   test('TC-FR12-03 hoạt động từ 200 người có bước Ban Giám hiệu trước bước cuối', async ({ request }) => {

@@ -80,6 +80,15 @@ maybe('duyệt phiếu trên PostgreSQL thật', () => {
     expect(await prisma.roomBooking.count({ where: { requestId: { in: [a, b] }, status: 'ACTIVE' } })).toBe(1);
   });
 
+  test('danh sách đã xử lý của đơn vị có phiếu vừa đồng ý; người duyệt đơn vị đó xem được chi tiết', async () => {
+    const id = await sent(15);
+    await approvals.approve(pdt, id, {});
+    const handled = await approvals.listHandled(pdt, { page: 1, pageSize: 100 });
+    expect(handled.items.map((r) => r.id)).toContain(id);
+    expect((await approvals.listHandled(csvc, { page: 1, pageSize: 100 })).items.map((r) => r.id)).not.toContain(id);
+    expect((await requests.get(pdt, id)).id).toBe(id);
+  });
+
   test('cùng một phiếu bị duyệt bước đầu đồng thời: đúng một thành công, bước kế chỉ được mở một lần', async () => {
     const id = await sent(13);
     const results = await Promise.allSettled(Array.from({ length: 5 }, () => approvals.approve(pdt, id, {})));
@@ -96,5 +105,17 @@ maybe('duyệt phiếu trên PostgreSQL thật', () => {
     expect((await prisma.notification.findFirst({ where: { requestId: id } })).message).toContain('Trùng sự kiện');
     await expect(approvals.approve(pdt, id, {})).rejects.toMatchObject({ code: 'INVALID_STATE' });
     await expect(both(id)).rejects.toMatchObject({ code: 'INVALID_STATE' });
+  });
+
+  test('hủy phiếu đã duyệt trước giờ bắt đầu: lượt đặt sang CANCELLED, báo nhân viên cơ sở vật chất; phiếu khác giữ được khung giờ đó', async () => {
+    const id = await sent(16);
+    await both(id);
+    const res = await requests.cancel(requester, id, 'Hoãn hoạt động');
+    expect(res.status).toBe('CANCELLED');
+    expect((await prisma.roomBooking.findUnique({ where: { requestId: id } })).status).toBe('CANCELLED');
+    expect(await prisma.notification.count({ where: { requestId: id, userId: csvc.id, title: 'Yêu cầu đã duyệt bị hủy' } })).toBe(1);
+    expect((await prisma.auditLog.findFirst({ where: { entityId: id, action: 'REQUEST_CANCELLED' } })).beforeData).toEqual({ status: 'APPROVED' });
+    const next = await sent(16);
+    expect((await both(next)).status).toBe('APPROVED');
   });
 });

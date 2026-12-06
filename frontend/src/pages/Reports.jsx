@@ -23,7 +23,7 @@ function BarList({ rows, label = 'Danh sách' }) {
   );
 }
 
-// WF-12 phần báo cáo (FR-22, SCRUM-27): số yêu cầu theo trạng thái, tần suất sử dụng phòng, thiết bị hỏng.
+// WF-12 phần báo cáo (FR-22, SCRUM-27): số yêu cầu theo trạng thái, tần suất sử dụng phòng, thiết bị bị báo hỏng theo khoảng thời gian.
 export default function Reports() {
   const [range, setRange] = useState([dayjs().startOf('month'), dayjs().endOf('month')]);
   const [view, setView] = useState('chart');
@@ -64,6 +64,7 @@ export default function Reports() {
               <div className="stat-card"><span className="stat-value">{d.requests.byStatus.REJECTED || 0}</span><span className="stat-label">Bị từ chối</span></div>
               <div className="stat-card"><span className="stat-value">{d.brokenEquipment}</span><span className="stat-label">Thiết bị hỏng hoặc đang bảo trì</span></div>
               <div className="stat-card"><span className="stat-value">{d.openIncidents ?? 0}</span><span className="stat-label">Báo hỏng chưa xử lý xong</span></div>
+              <div className="stat-card"><span className="stat-value">{d.incidents?.equipmentCount ?? 0}</span><span className="stat-label">Thiết bị bị báo hỏng trong khoảng</span></div>
             </div>
             <div className="report-grid">
               <div className="panel">
@@ -78,6 +79,13 @@ export default function Reports() {
                 {roomRows.length > 0 && (view === 'chart'
                   ? <BarList rows={roomRows} label="Giờ sử dụng theo phòng" />
                   : <Table size="small" rowKey="roomCode" pagination={false} dataSource={d.roomUsage} columns={[{ title: 'Phòng', dataIndex: 'roomCode' }, { title: 'Số lượt', dataIndex: 'bookings', align: 'right' }, { title: 'Số giờ', dataIndex: 'hours', align: 'right', render: fmtHours }]} />)}
+              </div>
+              <div className="panel" style={{ gridColumn: '1 / -1' }}>
+                <h2>Thiết bị bị báo hỏng trong khoảng</h2>
+                {!d.incidents?.equipment?.length && <Empty description="Không có báo hỏng nào trong khoảng này" />}
+                {d.incidents?.equipment?.length > 0 && (view === 'chart'
+                  ? <BarList rows={d.incidents.equipment.map((e) => ({ key: e.assetCode, label: e.assetCode, value: e.reports, text: `${e.reports} lần${e.roomCode ? `, phòng ${e.roomCode}` : ''}` }))} label="Số lần báo hỏng theo thiết bị" />
+                  : <Table size="small" rowKey="assetCode" pagination={false} dataSource={d.incidents.equipment} columns={[{ title: 'Mã tài sản', dataIndex: 'assetCode' }, { title: 'Tên thiết bị', dataIndex: 'name' }, { title: 'Phòng', dataIndex: 'roomCode', render: (v) => v || 'Kho' }, { title: 'Số lần báo hỏng', dataIndex: 'reports', align: 'right' }]} />)}
               </div>
             </div>
           </>

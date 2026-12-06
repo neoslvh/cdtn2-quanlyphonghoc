@@ -1,8 +1,10 @@
 const path = require('path');
 const { ApiError } = require('../errors');
 const { isUuid, validation } = require('../http');
-const { LATEST_END_MINUTES, addWorkdays, minutesOfDay, sameDay } = require('../timeVN');
+const { LATEST_END_MINUTES, addWorkdays, fmtVN, minutesOfDay, sameDay } = require('../timeVN');
 const { checkRequestBody } = require('../validators/request');
+const { requestPdf } = require('../pdf');
+const { buildChain } = require('../approvalChain');
 
 // Tầng service: quy tắc nghiệp vụ của phiếu đề xuất sử dụng phòng (FR-07, FR-08, FR-09). Không biết gì về HTTP hay SQL.
 // repo, availability, storage và clock được truyền qua constructor nên kiểm thử được mà không cần cơ sở dữ liệu hay đồng hồ thật.
@@ -11,7 +13,6 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const FILE_EXTENSIONS = ['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg'];
 const MAX_ATTACHMENTS = 5;
 const LEAD_WORKDAYS = 3;
-const BGH_THRESHOLD = 200;
 
 const EQUIPMENT_LABELS = {
   PROJECTOR: 'Máy chiếu',
@@ -56,13 +57,21 @@ const toRequest = (r) => ({
   cancelReason: r.cancelReason || null,
   // FR-18: thời điểm check-in tại phòng (SCRUM-23).
   checkin: r.checkin ? { checkedInAt: r.checkin.checkedInAt.toISOString(), result: r.checkin.result } : null,
+  // FR-17: biên bản bàn giao, nhận trả kèm danh sách thiết bị và tình trạng trước, sau sử dụng (SCRUM-22).
+  handover: r.handover
+    ? {
+        handedOverAt: r.handover.handedOverAt.toISOString(),
+        handedOverBy: r.handover.handedBy.fullName,
+        conditionNote: r.handover.conditionNote || null,
+        items: r.handover.handoverItems || [],
+        returnedAt: r.handover.returnedAt ? r.handover.returnedAt.toISOString() : null,
+        returnedBy: r.handover.returner ? r.handover.returner.fullName : null,
+        returnNote: r.handover.returnNote || null,
+        returnItems: r.handover.returnItems || null,
+      }
+    : null,
 });
 
-/**
- * Chuỗi đơn vị duyệt mặc định: Phòng Đào tạo, thêm Ban Giám hiệu khi từ 200 người, cuối cùng Phòng Quản trị cơ sở vật chất.
- * Tạm cố định trong mã đến khi có bảng quy tắc duyệt (PB-12, PB-16).
- */
-const approvalChain = (participantCount) => ['Phòng Đào tạo', ...(participantCount >= BGH_THRESHOLD ? ['Ban Giám hiệu'] : []), 'Phòng Quản trị cơ sở vật chất'];
 
 function createRequestService({ repo, availability, storage, clock = () => new Date() }) {
   // Phiếu của chính người dùng. Người khác vào phiếu không thuộc mình thì báo không tìm thấy để không lộ phiếu tồn tại.
@@ -70,6 +79,13 @@ function createRequestService({ repo, availability, storage, clock = () => new D
     const r = isUuid(id) ? await repo.findRequest(id) : null;
     if (!r || r.requesterId !== user.id) throw notFound();
     return r;
+  }
+
+  // Phiếu đang chờ duyệt kèm competing: phiếu khác đang chờ duyệt cùng phòng, giao khung giờ (phiếu chờ duyệt chưa giữ phòng).
+  async function withCompeting(r) {
+    if (r.status !== 'PENDING') return toRequest(r);
+    const rows = await repo.listCompetingRequests({ id: r.id, roomId: r.room.id, startAt: r.startAt, endAt: r.endAt });
+    return { ...toRequest(r), competing: rows.map((c) => ({ id: c.id, code: reqCode(c.requestNo), startAt: c.startAt.toISOString(), endAt: c.endAt.toISOString() })) };
   }
 
   async function checkRefs(user, data) {
@@ -121,13 +137,26 @@ function createRequestService({ repo, availability, storage, clock = () => new D
     async get(user, id) {
       const r = isUuid(id) ? await repo.findRequest(id) : null;
       const canSeeAll = ['ADMIN', 'FACILITY_STAFF'].includes(user.role);
-      if (!r || (!canSeeAll && r.requesterId !== user.id)) throw notFound();
-      return toRequest(r);
+      // Người duyệt xem được phiếu có bước của đơn vị mình (đang chờ, đã xử lý hay đã hủy theo).
+      const viaOrg = user.role === 'APPROVER' && r && r.steps.some((s) => s.approverOrgId === user.organizationId);
+      if (!r || (!canSeeAll && !viaOrg && r.requesterId !== user.id)) throw notFound();
+      return withCompeting(r);
     },
 
-    /** Danh sách phiếu: người đăng ký thấy của mình, ADMIN thấy tất cả. Trả { items, total }. */
+    /**
+     * Phiếu PDF để mang theo khi nhận phòng (FR-15, SCRUM-20). Cùng quyền xem với get; chỉ khi đã duyệt hoàn tất.
+     * Trả { fileName, buffer }. Lỗi: NOT_FOUND, INVALID_STATE.
+     */
+    async pdf(user, id) {
+      const r = await this.get(user, id);
+      if (r.status !== 'APPROVED') throw new ApiError(409, 'INVALID_STATE', 'Chỉ xuất phiếu PDF khi yêu cầu đã được duyệt hoàn tất.');
+      return { fileName: `${r.code}.pdf`, buffer: await requestPdf(r, clock()) };
+    },
+
+    /** Danh sách phiếu: người đăng ký thấy của mình, ADMIN và FACILITY_STAFF (để bàn giao) thấy tất cả. Trả { items, total }. */
     async list(user, { status }, paging) {
-      const { items, total } = await repo.listRequests({ requesterId: user.role === 'ADMIN' ? undefined : user.id, status, ...paging });
+      const all = ['ADMIN', 'FACILITY_STAFF'].includes(user.role);
+      const { items, total } = await repo.listRequests({ requesterId: all ? undefined : user.id, status, ...paging });
       return { items: items.map(toRequest), total };
     },
 
@@ -172,21 +201,27 @@ function createRequestService({ repo, availability, storage, clock = () => new D
       // BR-08: phòng phải đang AVAILABLE.
       if (room.status !== 'AVAILABLE') throw new ApiError(409, 'ROOM_UNAVAILABLE', `Phòng ${room.code} hiện không khả dụng.`);
       if (r.participantCount > room.capacity) throw new ApiError(422, 'CAPACITY_EXCEEDED', `Số người tham dự vượt sức chứa của phòng ${room.code} (${room.capacity} chỗ).`);
-      // BR-05: từ 200 người cần văn bản của Ban Giám hiệu.
-      if (r.participantCount >= BGH_THRESHOLD && !r.attachments.length) throw new ApiError(422, 'ATTACHMENT_REQUIRED', 'Hoạt động từ 200 người trở lên cần đính kèm văn bản của Ban Giám hiệu.');
+      // FR-12: chuỗi duyệt sinh từ các quy tắc đang bật (BR-03 đến BR-06), đơn vị quản lý phòng luôn là bước cuối.
+      const facility = await repo.findFacilityUnit();
+      if (!facility) throw new ApiError(500, 'INTERNAL_ERROR', 'Chưa cấu hình đơn vị quản lý phòng.');
+      const { matched, orgs } = buildChain(await repo.listApprovalRules(), r, facility);
+      // BR-05: phiếu cần Ban Giám hiệu phê duyệt phải kèm văn bản của Ban Giám hiệu; ngưỡng lấy từ quy tắc nên đổi cùng cấu hình.
+      const bgh = matched.find((x) => x.targetOrg.name === 'Ban Giám hiệu');
+      if (bgh && !r.attachments.length) {
+        throw new ApiError(422, 'ATTACHMENT_REQUIRED', bgh.condition.minParticipants ? `Hoạt động từ ${bgh.condition.minParticipants} người trở lên cần đính kèm văn bản của Ban Giám hiệu.` : 'Hoạt động cần Ban Giám hiệu phê duyệt nên phải đính kèm văn bản của Ban Giám hiệu.');
+      }
       // BR-10 và BR-01: không giao với buổi học ACTIVE hay lượt đặt ACTIVE.
       const conflicts = await availability.conflictDetails(room.id, r.startAt, r.endAt);
       if (conflicts.length) {
         const what = conflicts[0].source === 'CLASS_SCHEDULE' ? 'lớp học' : 'lượt đặt được duyệt';
         throw new ApiError(409, 'ROOM_CONFLICT', `Phòng ${room.code} đã có ${what} trong khung giờ này.`, conflicts);
       }
-      const orgs = await Promise.all(approvalChain(r.participantCount).map((name) => repo.findOrganizationByName(name)));
-      if (orgs.some((o) => !o)) throw new ApiError(500, 'INTERNAL_ERROR', 'Chưa cấu hình đơn vị duyệt.');
       const steps = orgs.map((o, i) => ({ stepNo: i + 1, approverOrgId: o.id, status: i === 0 ? 'PENDING' : 'WAITING' }));
       const submitted = await repo.submitRequest(id, steps, now, { userId: user.id, action: 'REQUEST_SUBMITTED', entityType: 'usage_request', entityId: id, before: { status: 'DRAFT' }, after: { status: 'PENDING' } });
       // null nghĩa là có yêu cầu khác gửi hoặc hủy phiếu này trước.
       if (!submitted) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu đã được gửi hoặc hủy.');
-      return toRequest(submitted);
+      // Không chặn: phiếu chờ duyệt chưa giữ phòng, chỉ báo cho người gửi biết có phiếu khác đang tranh cùng khung giờ.
+      return withCompeting(submitted);
     },
 
     /**
@@ -199,14 +234,28 @@ function createRequestService({ repo, availability, storage, clock = () => new D
     },
 
     /** Hủy phiếu nháp hoặc đang chờ duyệt (FR-09). Lỗi: NOT_FOUND, INVALID_STATE. */
+    /**
+     * Người đăng ký hủy phiếu của mình: nháp, đang chờ duyệt, hoặc đã duyệt nhưng chưa tới giờ bắt đầu và chưa bàn giao.
+     * Hủy phiếu đã duyệt bắt buộc có lý do, trả phòng về lịch trống và báo Phòng Quản trị cơ sở vật chất.
+     * Lỗi: NOT_FOUND, VALIDATION_ERROR, INVALID_STATE.
+     */
     async cancel(user, id, reason) {
       const before = await owned(user, id);
-      const text = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 500) : 'Người đăng ký hủy yêu cầu';
-      const cancelled = await repo.cancelRequest(id, text, clock(), { userId: user.id, action: 'REQUEST_CANCELLED', entityType: 'usage_request', entityId: id, before: { status: before.status }, after: { status: 'CANCELLED', cancelReason: text } });
+      const given = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+      const now = clock();
+      let notice = null;
+      if (before.status === 'APPROVED') {
+        if (before.handover) throw new ApiError(409, 'INVALID_STATE', 'Phòng đã được bàn giao nên không hủy được yêu cầu.');
+        if (now >= before.startAt) throw new ApiError(409, 'INVALID_STATE', 'Chỉ hủy được yêu cầu đã duyệt trước giờ bắt đầu sử dụng.');
+        if (!given) throw validation([{ field: 'reason', message: 'Nhập lý do hủy yêu cầu đã duyệt.' }]);
+        notice = { title: 'Yêu cầu đã duyệt bị hủy', message: `Người đăng ký đã hủy yêu cầu ${reqCode(before.requestNo)} dùng phòng ${before.room.code} lúc ${fmtVN(before.startAt)}. Lý do: ${given}. Phòng đã trống lại khung giờ này.` };
+      }
+      const text = given || 'Người đăng ký hủy yêu cầu';
+      const cancelled = await repo.cancelRequest(id, text, now, { userId: user.id, action: 'REQUEST_CANCELLED', entityType: 'usage_request', entityId: id, before: { status: before.status }, after: { status: 'CANCELLED', cancelReason: text } }, notice);
       if (!cancelled) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
       return toRequest(cancelled);
     },
   };
 }
 
-module.exports = { createRequestService, toRequest, approvalChain, reqCode, matchesSignature, MAX_FILE_BYTES };
+module.exports = { createRequestService, toRequest, reqCode, matchesSignature, MAX_FILE_BYTES };

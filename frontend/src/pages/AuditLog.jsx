@@ -60,7 +60,7 @@ export default function AuditLog() {
           <h2>Tra cứu</h2>
           <div className="form-row">
             <Select size="large" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Mọi người thực hiện" aria-label="Người thực hiện" onChange={setF('userId')} options={users.map((u) => ({ value: u.id, label: `${u.fullName} (${u.email})` }))} />
-            <Select size="large" allowClear placeholder="Mọi hành động" aria-label="Hành động" onChange={setF('action')} options={options(AUDIT_ACTION)} />
+            <Select size="large" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Mọi hành động" aria-label="Hành động" onChange={setF('action')} options={options(AUDIT_ACTION)} />
             <Select size="large" allowClear placeholder="Mọi đối tượng" aria-label="Loại đối tượng" onChange={setF('entityType')} options={options(AUDIT_ENTITY)} />
             <div>
               <Input.Search size="large" allowClear placeholder="Mã đối tượng (UUID)" aria-label="Mã đối tượng" status={idError ? 'error' : undefined} onSearch={searchId} onChange={() => setIdError('')} />

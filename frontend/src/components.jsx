@@ -15,6 +15,30 @@ export function ConflictAlert({ error }) {
   return <Alert type="error" showIcon style={{ marginBottom: 16 }} title={error.message} description={extra.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{extra}</ul> : null} />;
 }
 
+// Phiếu khác đang chờ duyệt cùng phòng và giao khung giờ. Phiếu chờ duyệt chưa giữ phòng nên chỉ cảnh báo, không chặn:
+// phiếu nào được duyệt xong bước cuối trước thì giữ phòng, phiếu còn lại bị chặn ở bước cuối.
+export function CompetingAlert({ items, forApprover = false }) {
+  if (!items || !items.length) return null;
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginBottom: 16 }}
+      title={`Có ${items.length} yêu cầu khác đang chờ duyệt cùng phòng, trùng khung giờ`}
+      description={
+        <>
+          <ul style={{ margin: '0 0 6px', paddingLeft: 18 }}>
+            {items.map((c) => <li key={c.id}>{c.code}: {fmtRange(c.startAt, c.endAt)}</li>)}
+          </ul>
+          {forApprover
+            ? 'Yêu cầu chờ duyệt chưa giữ phòng. Yêu cầu nào được duyệt xong bước cuối trước sẽ giữ phòng, các yêu cầu còn lại bị chặn ở bước cuối.'
+            : 'Yêu cầu chờ duyệt chưa giữ phòng. Nếu yêu cầu khác được duyệt xong trước, yêu cầu này sẽ không được duyệt ở bước cuối; có thể cân nhắc đổi phòng hoặc khung giờ.'}
+        </>
+      }
+    />
+  );
+}
+
 const STEP_STATE = { APPROVED: 'finish', PENDING: 'process', REJECTED: 'error', WAITING: 'wait', CANCELLED: 'wait' };
 
 // Tiến độ duyệt theo từng đơn vị. Phiếu chưa gửi chưa có bước nào.

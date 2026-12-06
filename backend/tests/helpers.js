@@ -7,6 +7,13 @@ const ORGS = [
   { id: '00000000-0000-4000-9000-0000000000a2', name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT', active: true },
   { id: '00000000-0000-4000-9000-0000000000a3', name: 'Ban Giám hiệu', type: 'APPROVAL_UNIT', active: true },
   { id: '00000000-0000-4000-9000-0000000000a4', name: 'Phòng Quản trị cơ sở vật chất', type: 'FACILITY_UNIT', active: true },
+  { id: '00000000-0000-4000-9000-0000000000a5', name: 'Trung tâm Hỗ trợ Sinh viên', type: 'APPROVAL_UNIT', active: true },
+];
+// Ba quy tắc duyệt mặc định theo BR-03 đến BR-05, như migration và seed.
+const RULES = [
+  { code: 'PDT_HANH_CHINH', name: 'Giờ hành chính', priority: 10, condition: { timeFrom: '07:00', timeTo: '18:00' }, org: 1 },
+  { code: 'TTHTSV_BUOI_TOI', name: 'Buổi tối', priority: 20, condition: { timeFrom: '18:00', timeTo: '21:30' }, org: 4 },
+  { code: 'BGH_TU_200', name: 'Từ 200 người', priority: 30, condition: { minParticipants: 200 }, org: 2 },
 ];
 
 // Cơ sở dữ liệu giả trong bộ nhớ, cùng giao diện với các repository trong src/repositories. Mỗi nhóm hàm được thêm dần theo từng API.
@@ -21,6 +28,9 @@ function fakeDb() {
   const notifications = [];
   const equipment = [];
   const incidents = [];
+  const tickets = [];
+  const rules = RULES.map((r, i) => ({ id: `00000000-0000-4000-9100-${String(i + 1).padStart(12, '0')}`, code: r.code, name: r.name, priority: r.priority, condition: { ...r.condition }, targetOrgId: ORGS[r.org].id, active: true }));
+  const ruleView = (r) => ({ ...r, targetOrg: ORGS.find((o) => o.id === r.targetOrgId) });
   let requestNo = 0;
   const bookings = [];
   const overlaps = (x, from, to) => x.startAt < to && from < x.endAt;
@@ -50,6 +60,8 @@ function fakeDb() {
     notifications,
     equipment,
     incidents,
+    rules,
+    tickets,
     countRooms: async () => rooms.length,
     findOrganization: async (oid) => ORGS.find((o) => o.id === oid) || null,
     listOrganizations: async () => ORGS,
@@ -217,14 +229,42 @@ function fakeDb() {
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
-    cancelRequest: async (rid, reason, now, log) => {
+    cancelRequest: async (rid, reason, now, log, notice) => {
       const r = requests.find((x) => x.id === rid);
-      if (!['DRAFT', 'PENDING'].includes(r.status)) return null;
+      const approvedEarly = r.status === 'APPROVED' && r.startAt > now && !r.handover;
+      if (!['DRAFT', 'PENDING'].includes(r.status) && !approvedEarly) return null;
       r.status = 'CANCELLED';
       r.cancelReason = reason;
       r.steps = r.steps.map((st) => (['PENDING', 'WAITING'].includes(st.status) ? { ...st, status: 'CANCELLED' } : st));
+      for (const b of bookings.filter((x) => x.requestId === rid && x.status === 'ACTIVE')) b.status = 'CANCELLED';
+      if (notice) {
+        const facility = ORGS.find((o) => o.type === 'FACILITY_UNIT').id;
+        for (const u of users.filter((x) => x.status === 'ACTIVE' && (x.role === 'FACILITY_STAFF' || (x.role === 'APPROVER' && x.organizationId === facility)))) {
+          notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: u.id, requestId: rid, title: notice.title, message: notice.message, readAt: null, createdAt: new Date() });
+        }
+      }
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
+    },
+    listCompetingRequests: async ({ id: rid, roomId, startAt, endAt }) =>
+      requests.filter((r) => r.id !== rid && r.room.id === roomId && r.status === 'PENDING' && overlaps(r, startAt, endAt)).sort((a, b) => a.submittedAt - b.submittedAt),
+    notifyUpcomingInRoom: async ({ roomId, now, excludeId, title, message }) => {
+      const rows = requests.filter((r) => r.room.id === roomId && r.status === 'APPROVED' && r.startAt > now && r.id !== excludeId);
+      for (const r of rows) notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: r.requesterId, requestId: r.id, title, message: message(r), readAt: null, createdAt: new Date() });
+      return rows.length;
+    },
+    notifyOverdueReturns: async ({ now, cutoff, title, message }) => {
+      const rows = requests.filter((r) => r.handover && !r.handover.returnedAt && !r.handover.overdueNotifiedAt && r.endAt <= cutoff);
+      const staff = users.filter((u) => u.role === 'FACILITY_STAFF' && u.status === 'ACTIVE');
+      for (const r of rows) {
+        r.handover.overdueNotifiedAt = now;
+        for (const s of staff) notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: s.id, requestId: r.id, title, message: message({ requestNo: r.requestNo, endAt: r.endAt, roomCode: r.room.code }), readAt: null, createdAt: new Date() });
+      }
+      return rows;
+    },
+    listHandledApprovals: async ({ orgId, page, pageSize }) => {
+      const all = requests.filter((r) => (r.steps || []).some((s) => s.approverOrgId === orgId && ['APPROVED', 'REJECTED'].includes(s.status))).reverse();
+      return { items: all.slice((page - 1) * pageSize, page * pageSize), total: all.length };
     },
     listPendingApprovals: async ({ orgId, after, page, pageSize }) => {
       const all = requests.filter((r) => r.status === 'PENDING' && (!after || r.startAt > after) && r.steps.some((s) => s.status === 'PENDING' && (!orgId || s.approverOrgId === orgId))).sort((a, b) => a.submittedAt - b.submittedAt);
@@ -320,14 +360,110 @@ function fakeDb() {
       audit.push({ userId, action: 'REQUEST_CHECKED_IN', entityType: 'usage_request', entityId: requestId, after: { roomId } });
       return true;
     },
-    createIncident: async ({ requestId, equipmentId, reportedBy, description, imagePath, imageName }) => {
+    createIncident: async ({ requestId, equipmentId, reportedBy, description, imagePath, imageName, now }) => {
       const e = equipment.find((x) => x.id === equipmentId);
       if (e.status !== 'GOOD') return null;
       e.status = 'BROKEN';
-      const i = { id: `50000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, requestId, equipmentId, reportedBy, description, imagePath, imageName, status: 'OPEN', createdAt: new Date() };
+      const i = { id: `50000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, requestId, equipmentId, reportedBy, description, imagePath, imageName, status: 'OPEN', createdAt: now || new Date() };
       incidents.push(i);
       audit.push({ userId: reportedBy, action: 'INCIDENT_REPORTED', entityType: 'incident_report', entityId: i.id });
       return incidentView(i);
+    },
+    findIncident: async (iid) => (incidents.find((i) => i.id === iid) ? incidentView(incidents.find((i) => i.id === iid)) : null),
+    findTicket: async (tid) => tickets.find((t) => t.id === tid) || null,
+    createTicket: async ({ incidentId, equipmentId, userId, note, now }) => {
+      const i = incidents.find((x) => x.id === incidentId);
+      if (i.status !== 'OPEN' || tickets.some((t) => t.incidentId === incidentId)) return null;
+      i.status = 'IN_PROGRESS';
+      const t = { id: `00000000-0000-4000-9200-${String(++seq).padStart(12, '0')}`, incidentId, equipmentId, status: 'IN_PROGRESS', startedAt: now, completedAt: null, note };
+      tickets.push(t);
+      equipment.find((e) => e.id === equipmentId).status = 'MAINTENANCE';
+      audit.push({ userId, action: 'MAINTENANCE_STARTED', entityType: 'maintenance_ticket', entityId: t.id });
+      return t;
+    },
+    updateTicketNote: async ({ id: tid, note }) => {
+      const t = tickets.find((x) => x.id === tid);
+      if (t.status !== 'IN_PROGRESS') return null;
+      t.note = note;
+      return t;
+    },
+    completeTicket: async ({ id: tid, userId, note, now }) => {
+      const t = tickets.find((x) => x.id === tid);
+      if (t.status !== 'IN_PROGRESS') return null;
+      Object.assign(t, { status: 'DONE', completedAt: now, ...(note !== undefined ? { note } : {}) });
+      incidents.find((i) => i.id === t.incidentId).status = 'RESOLVED';
+      equipment.find((e) => e.id === t.equipmentId).status = 'GOOD';
+      audit.push({ userId, action: 'MAINTENANCE_DONE', entityType: 'maintenance_ticket', entityId: tid });
+      return t;
+    },
+    reportData: async (from, to) => {
+      const inR = (d) => d >= from && d < to;
+      const counts = {};
+      for (const r of requests.filter((x) => inR(x.startAt))) counts[r.status] = (counts[r.status] || 0) + 1;
+      return {
+        byStatus: Object.entries(counts).map(([status, count]) => ({ status, count })),
+        bookings: requests.filter((r) => r.status === 'APPROVED' && inR(r.startAt)).map((r) => ({ startAt: r.startAt, endAt: r.endAt, room: { code: r.room.code, name: r.room.name } })),
+        incidents: incidents.filter((i) => inR(i.createdAt)).map((i) => ({ equipment: withRoom(equipment.find((e) => e.id === i.equipmentId)) })),
+        unavailable: equipment.filter((e) => e.status !== 'GOOD').length,
+        openIncidents: incidents.filter((i) => i.status !== 'RESOLVED').length,
+      };
+    },
+    listApprovalRules: async () => rules.slice().sort((a, b) => a.priority - b.priority || a.code.localeCompare(b.code)).map(ruleView),
+    findApprovalRule: async (rid) => (rules.find((r) => r.id === rid) ? ruleView(rules.find((r) => r.id === rid)) : null),
+    findApprovalRuleByCode: async (code) => rules.find((r) => r.code === code) || null,
+    createApprovalRule: async (data, log) => {
+      const r = { id: `00000000-0000-4000-9100-${String(100 + ++seq).padStart(12, '0')}`, ...data };
+      rules.push(r);
+      audit.push({ ...log(ruleView(r)), createdAt: new Date() });
+      return ruleView(r);
+    },
+    updateApprovalRule: async (rid, data, log) => {
+      const r = rules.find((x) => x.id === rid);
+      Object.assign(r, data);
+      audit.push({ ...log(ruleView(r)), createdAt: new Date() });
+      return ruleView(r);
+    },
+    findFacilityUnit: async () => ORGS.find((o) => o.type === 'FACILITY_UNIT') || null,
+    listEquipment: async ({ roomId, equipmentType, status, q, page, pageSize }) => {
+      const kw = (q || '').toLowerCase();
+      const all = equipment
+        .filter((e) => (!roomId || e.roomId === roomId) && (!equipmentType || e.equipmentType === equipmentType) && (!status || e.status === status))
+        .filter((e) => !kw || `${e.assetCode} ${e.name}`.toLowerCase().includes(kw))
+        .sort((a, b) => a.assetCode.localeCompare(b.assetCode));
+      return { items: all.slice((page - 1) * pageSize, page * pageSize).map(withRoom), total: all.length };
+    },
+    findEquipmentByCode: async (code, exceptId) => equipment.find((e) => e.assetCode.toLowerCase() === code.toLowerCase() && e.id !== exceptId) || null,
+    createEquipment: async (data, log) => {
+      const e = { id: `00000000-0000-4000-8000-${String(800 + ++seq).padStart(12, '0')}`, qrToken: `qr-new-${seq}`, ...data };
+      equipment.push(e);
+      audit.push({ ...log(withRoom(e)), createdAt: new Date() });
+      return withRoom(e);
+    },
+    updateEquipment: async (eid, data, log) => {
+      const e = equipment.find((x) => x.id === eid);
+      Object.assign(e, data);
+      audit.push({ ...log(withRoom(e)), createdAt: new Date() });
+      return withRoom(e);
+    },
+    roomSchedule: async (rid, from, to) => ({
+      bookings: requests
+        .filter((r) => r.status === 'APPROVED' && r.room.id === rid && overlaps(r, from, to))
+        .map((r) => ({ startAt: r.startAt, endAt: r.endAt, request: { id: r.id, requestNo: r.requestNo, purpose: r.purpose, requester: { fullName: r.requesterName }, organization: { name: r.organizationName }, checkin: r.checkin || null, handover: r.handover || null } })),
+      sessions: sessions.filter((x) => x.status === 'ACTIVE' && x.roomId === rid && overlaps(x, from, to)),
+    }),
+    createHandover: async ({ requestId, userId, now, note, items }) => {
+      const r = requests.find((x) => x.id === requestId);
+      if (r.handover) return false;
+      r.handover = { handedOverAt: now, handedBy: { fullName: users.find((u) => u.id === userId).fullName }, conditionNote: note, handoverItems: items, returnedAt: null, returner: null, returnNote: null, returnItems: null };
+      audit.push({ userId, action: 'REQUEST_HANDED_OVER', entityType: 'usage_request', entityId: requestId });
+      return true;
+    },
+    returnHandover: async ({ requestId, userId, now, note, items }) => {
+      const h = requests.find((x) => x.id === requestId).handover;
+      if (!h || h.returnedAt) return false;
+      Object.assign(h, { returnedAt: now, returner: { fullName: users.find((u) => u.id === userId).fullName }, returnNote: note, returnItems: items });
+      audit.push({ userId, action: 'REQUEST_RETURNED', entityType: 'usage_request', entityId: requestId });
+      return true;
     },
     listIncidents: async ({ status, page, pageSize }) => {
       const all = incidents.filter((i) => !status || i.status === status).slice().reverse();
@@ -342,7 +478,8 @@ function fakeDb() {
   function incidentView(i) {
     const r = requests.find((x) => x.id === i.requestId);
     const e = equipment.find((x) => x.id === i.equipmentId);
-    return { ...i, request: { id: r.id, requestNo: r.requestNo, room: { code: r.room.code } }, equipment: { id: e.id, assetCode: e.assetCode, name: e.name }, reporter: { fullName: users.find((u) => u.id === i.reportedBy).fullName } };
+    const t = tickets.find((x) => x.incidentId === i.id);
+    return { ...i, request: { id: r.id, requestNo: r.requestNo, room: { code: r.room.code } }, equipment: { id: e.id, assetCode: e.assetCode, name: e.name }, reporter: { fullName: users.find((u) => u.id === i.reportedBy).fullName }, ticket: t ? { id: t.id, status: t.status, note: t.note } : null };
   }
 }
 
@@ -351,6 +488,14 @@ function login(db, role, orgId = '00000000-0000-4000-9000-0000000000a1') {
   const user = { id: `u-${db.users.length + 1}`, fullName: `Người ${role}`, email: `${role.toLowerCase()}${db.users.length}@vlu.edu.vn`, role, status: 'ACTIVE', organizationId: orgId, mustChangePassword: false };
   db.users.push(user);
   return { user, auth: { Authorization: `Bearer ${jwt.sign({ sub: user.id, role }, SECRET, { expiresIn: '1h' })}` } };
+}
+
+// Đưa phiếu đã duyệt vào trạng thái đang dùng phòng theo đúng thứ tự: đã bàn giao, và nếu checkin thì đã check-in.
+function inUse(db, requestId, { checkin = false, at = new Date() } = {}) {
+  const r = db.requests.find((x) => x.id === requestId);
+  r.handover = { handedOverAt: at, handedBy: { fullName: 'Nhân viên mẫu' }, conditionNote: null, handoverItems: [], returnedAt: null, returner: null, returnNote: null, returnItems: null };
+  if (checkin) r.checkin = { checkedInAt: at, result: 'SUCCESS' };
+  return r;
 }
 
 // Thêm nhanh một phòng vào cơ sở dữ liệu giả (tòa A, cơ sở 1) với thiết bị tốt theo loại.
@@ -376,4 +521,4 @@ function fakeStorage() {
   return { saved, removed, save: async (buffer, ext) => { saved.push({ size: buffer.length, ext }); return `file-${saved.length}${ext}`; }, remove: async (name) => { removed.push(name); } };
 }
 
-module.exports = { fakeDb, login, addRoom, addEquipment, fakeStorage, ORGS, SECRET };
+module.exports = { inUse, fakeDb, login, addRoom, addEquipment, fakeStorage, ORGS, SECRET };
