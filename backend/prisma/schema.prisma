@@ -7,12 +7,350 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Bảng tối thiểu để kiểm tra kết nối. ERD đầy đủ làm ở Buổi 5.
-model Room {
-  id       Int    @id @default(autoincrement())
-  code     String @unique
-  building String
-  capacity Int
+// Đơn vị theo ERD v4.1: APPROVAL_UNIT, FACILITY_UNIT hoặc REQUESTER_UNIT.
+model Organization {
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String         @db.VarChar(150)
+  type          String         @db.VarChar(30)
+  active        Boolean        @default(true)
+  users         User[]
+  requests      UsageRequest[]
+  approvalSteps ApprovalStep[]
+  approvalRules ApprovalRule[]
 
-  @@map("rooms")
+  @@map("organization")
+}
+
+// role: REQUESTER, APPROVER, FACILITY_STAFF, ADMIN. status: PENDING (chờ duyệt), ACTIVE hoặc LOCKED.
+model User {
+  id                 String              @id @default(uuid()) @db.Uuid
+  organizationId     String              @map("organization_id") @db.Uuid
+  organization       Organization        @relation(fields: [organizationId], references: [id])
+  fullName           String              @map("full_name") @db.VarChar(150)
+  email              String              @unique @db.VarChar(255)
+  passwordHash       String              @map("password_hash") @db.VarChar(255)
+  role               String              @db.VarChar(30)
+  status             String              @db.VarChar(20)
+  // Tài khoản do admin cấp hoặc đặt lại mật khẩu thì phải đổi mật khẩu ở lần đăng nhập đầu.
+  mustChangePassword Boolean             @default(false) @map("must_change_password")
+  // Token cấp trước mốc này bị từ chối, để đổi hoặc đặt lại mật khẩu thu hồi các phiên cũ.
+  passwordChangedAt  DateTime?           @map("password_changed_at") @db.Timestamptz
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  requests           UsageRequest[]
+  uploads            RequestAttachment[]
+  imports            ImportBatch[]
+  auditLogs          AuditLog[]
+  notifications      Notification[]
+  checkins           Checkin[]
+  handovers          UsageHandover[]     @relation("HandedOverBy")
+  returns            UsageHandover[]     @relation("ReturnedBy")
+  incidents          IncidentReport[]
+  tickets            MaintenanceTicket[]
+
+  @@map("user")
+}
+
+// Tòa nhà thuộc một cơ sở. Phòng gắn với tòa nhà.
+model Building {
+  id     String  @id @default(uuid()) @db.Uuid
+  code   String  @unique @db.VarChar(30)
+  name   String  @db.VarChar(150)
+  campus String? @db.VarChar(120)
+  rooms  Room[]
+
+  @@map("building")
+}
+
+// roomType: CLASSROOM, LAB, HALL. status: AVAILABLE, UNAVAILABLE, MAINTENANCE.
+model Room {
+  id         String          @id @default(uuid()) @db.Uuid
+  buildingId String          @map("building_id") @db.Uuid
+  building   Building        @relation(fields: [buildingId], references: [id])
+  code       String          @unique @db.VarChar(30)
+  name       String          @db.VarChar(150)
+  roomType   String          @map("room_type") @db.VarChar(30)
+  capacity   Int
+  status     String          @db.VarChar(20)
+  qrToken    String          @unique @default(uuid()) @map("qr_token") @db.VarChar(255)
+  equipment  Equipment[]
+  requests   UsageRequest[]
+  checkins   Checkin[]
+  bookings   RoomBooking[]
+  sessions   ClassSchedule[]
+
+  @@map("room")
+}
+
+// Thiết bị trong phòng. status: GOOD, BROKEN, MAINTENANCE. Sprint 2 chỉ đọc để tra cứu phòng theo thiết bị.
+model Equipment {
+  id            String              @id @default(uuid()) @db.Uuid
+  roomId        String?             @map("room_id") @db.Uuid
+  room          Room?               @relation(fields: [roomId], references: [id])
+  assetCode     String              @unique @map("asset_code") @db.VarChar(50)
+  name          String              @db.VarChar(150)
+  equipmentType String              @map("equipment_type") @db.VarChar(50)
+  status        String              @db.VarChar(20)
+  qrToken       String              @unique @default(uuid()) @map("qr_token") @db.VarChar(255)
+  incidents     IncidentReport[]
+  tickets       MaintenanceTicket[]
+
+  @@index([roomId])
+  @@map("equipment")
+}
+
+// Khung tiết: đổi tiết bắt đầu và số tiết trong thời khóa biểu sang giờ.
+model PeriodSlot {
+  periodNo  Int      @id @map("period_no")
+  startTime DateTime @map("start_time") @db.Time(0)
+  endTime   DateTime @map("end_time") @db.Time(0)
+
+  @@map("period_slot")
+}
+
+// mode: APPEND hoặc REPLACE. status: PREVIEW, COMMITTED hoặc DISCARDED.
+model ImportBatch {
+  id            String          @id @default(uuid()) @db.Uuid
+  importedBy    String          @map("imported_by") @db.Uuid
+  importer      User            @relation(fields: [importedBy], references: [id])
+  semester      String          @db.VarChar(30)
+  mode          String          @db.VarChar(20)
+  fileName      String          @map("file_name") @db.VarChar(255)
+  status        String          @db.VarChar(20)
+  rowCount      Int             @map("row_count")
+  sessionCount  Int             @map("session_count")
+  conflictCount Int             @map("conflict_count")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  committedAt   DateTime?       @map("committed_at") @db.Timestamptz
+  sessions      ClassSchedule[]
+
+  @@map("import_batch")
+}
+
+// Từng buổi học trải ra từ thời khóa biểu. status: PENDING (xem trước, chưa chặn phòng), ACTIVE, CANCELLED.
+model ClassSchedule {
+  id         String      @id @default(uuid()) @db.Uuid
+  batchId    String      @map("batch_id") @db.Uuid
+  batch      ImportBatch @relation(fields: [batchId], references: [id])
+  roomId     String      @map("room_id") @db.Uuid
+  room       Room        @relation(fields: [roomId], references: [id])
+  courseCode String      @map("course_code") @db.VarChar(50)
+  courseName String      @map("course_name") @db.VarChar(200)
+  classCode  String      @map("class_code") @db.VarChar(50)
+  startAt    DateTime    @map("start_at") @db.Timestamptz
+  endAt      DateTime    @map("end_at") @db.Timestamptz
+  status     String      @db.VarChar(20)
+
+  @@map("class_schedule")
+}
+
+// status: DRAFT, PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED (BR-07). requestNo sinh mã REQ-001.
+model UsageRequest {
+  id               String              @id @default(uuid()) @db.Uuid
+  requestNo        Int                 @unique @default(autoincrement()) @map("request_no")
+  requesterId      String              @map("requester_id") @db.Uuid
+  requester        User                @relation(fields: [requesterId], references: [id])
+  organizationId   String              @map("organization_id") @db.Uuid
+  organization     Organization        @relation(fields: [organizationId], references: [id])
+  roomId           String              @map("room_id") @db.Uuid
+  room             Room                @relation(fields: [roomId], references: [id])
+  purpose          String
+  startAt          DateTime            @map("start_at") @db.Timestamptz
+  endAt            DateTime            @map("end_at") @db.Timestamptz
+  participantCount Int                 @map("participant_count")
+  status           String              @db.VarChar(30)
+  submittedAt      DateTime?           @map("submitted_at") @db.Timestamptz
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  cancelReason     String?             @map("cancel_reason")
+  cancelledAt      DateTime?           @map("cancelled_at") @db.Timestamptz
+  equipment        RequestEquipment[]
+  attachments      RequestAttachment[]
+  steps            ApprovalStep[]
+  booking          RoomBooking?
+  notifications    Notification[]
+  checkin          Checkin?
+  handover         UsageHandover?
+  incidents        IncidentReport[]
+
+  @@index([status, startAt])
+  @@map("usage_request")
+}
+
+// itemType: MICROPHONE, PROJECTOR, AUDIO, AIR_CONDITIONER hoặc OTHER (khi đó bắt buộc otherDescription).
+model RequestEquipment {
+  requestId        String       @map("request_id") @db.Uuid
+  request          UsageRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  itemType         String       @map("item_type") @db.VarChar(30)
+  quantity         Int          @default(1)
+  otherDescription String?      @map("other_description")
+
+  @@id([requestId, itemType])
+  @@map("request_equipment")
+}
+
+model RequestAttachment {
+  id         String       @id @default(uuid()) @db.Uuid
+  requestId  String       @map("request_id") @db.Uuid
+  request    UsageRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type       String       @db.VarChar(30)
+  filePath   String       @map("file_path") @db.VarChar(500)
+  fileName   String       @map("file_name") @db.VarChar(255)
+  uploadedBy String       @map("uploaded_by") @db.Uuid
+  uploader   User         @relation(fields: [uploadedBy], references: [id])
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("request_attachment")
+}
+
+// status: PENDING (đang chờ), WAITING (chưa tới lượt), APPROVED, REJECTED, CANCELLED.
+model ApprovalStep {
+  id             String       @id @default(uuid()) @db.Uuid
+  requestId      String       @map("request_id") @db.Uuid
+  request        UsageRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stepNo         Int          @map("step_no")
+  approverOrgId  String       @map("approver_org_id") @db.Uuid
+  approverOrg    Organization @relation(fields: [approverOrgId], references: [id])
+  approverUserId String?      @map("approver_user_id") @db.Uuid
+  status         String       @db.VarChar(20)
+  decisionReason String?      @map("decision_reason")
+  decidedAt      DateTime?    @map("decided_at") @db.Timestamptz
+
+  @@map("approval_step")
+}
+
+// Lượt đặt đã duyệt. Ràng buộc loại trừ ở migration chống hai lượt ACTIVE chồng giờ trên một phòng.
+model RoomBooking {
+  id        String       @id @default(uuid()) @db.Uuid
+  requestId String       @unique @map("request_id") @db.Uuid
+  request   UsageRequest @relation(fields: [requestId], references: [id])
+  roomId    String       @map("room_id") @db.Uuid
+  room      Room         @relation(fields: [roomId], references: [id])
+  startAt   DateTime     @map("start_at") @db.Timestamptz
+  endAt     DateTime     @map("end_at") @db.Timestamptz
+  status    String       @db.VarChar(20)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("room_booking")
+}
+
+// Nhật ký thao tác (FR-21). entityId tham chiếu logic tới bản ghi bị tác động, không khai báo khóa ngoại.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String   @db.VarChar(80)
+  entityType String   @map("entity_type") @db.VarChar(80)
+  entityId   String   @map("entity_id") @db.Uuid
+  beforeData Json?    @map("before_data")
+  afterData  Json?    @map("after_data")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_log")
+}
+
+// Thông báo cho người dùng (FR-14), ví dụ yêu cầu bị hủy do thời khóa biểu mới, được duyệt hoặc bị từ chối.
+model Notification {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  user      User          @relation(fields: [userId], references: [id])
+  requestId String?       @map("request_id") @db.Uuid
+  request   UsageRequest? @relation(fields: [requestId], references: [id])
+  title     String        @db.VarChar(200)
+  message   String
+  readAt    DateTime?     @map("read_at") @db.Timestamptz
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, readAt])
+  @@map("notification")
+}
+
+// FR-18: check-in bằng QR tại phòng (SCRUM-23). Mỗi yêu cầu check-in một lần.
+model Checkin {
+  id          String       @id @default(uuid()) @db.Uuid
+  requestId   String       @unique @map("request_id") @db.Uuid
+  request     UsageRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  userId      String       @map("user_id") @db.Uuid
+  user        User         @relation(fields: [userId], references: [id])
+  roomId      String       @map("room_id") @db.Uuid
+  room        Room         @relation(fields: [roomId], references: [id])
+  checkedInAt DateTime     @map("checked_in_at") @db.Timestamptz
+  result      String       @db.VarChar(20)
+
+  @@map("checkin")
+}
+
+// FR-19: báo hỏng thiết bị trong lúc dùng phòng (SCRUM-24). status: OPEN, IN_PROGRESS, RESOLVED.
+model IncidentReport {
+  id          String             @id @default(uuid()) @db.Uuid
+  requestId   String             @map("request_id") @db.Uuid
+  request     UsageRequest       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  equipmentId String             @map("equipment_id") @db.Uuid
+  equipment   Equipment          @relation(fields: [equipmentId], references: [id])
+  reportedBy  String             @map("reported_by") @db.Uuid
+  reporter    User               @relation(fields: [reportedBy], references: [id])
+  description String
+  imagePath   String?            @map("image_path") @db.VarChar(500)
+  imageName   String?            @map("image_name") @db.VarChar(255)
+  status      String             @db.VarChar(20)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  ticket      MaintenanceTicket?
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@map("incident_report")
+}
+
+// FR-17: bàn giao và nhận trả phòng (SCRUM-22). Mỗi yêu cầu một biên bản; items là danh sách thiết bị của phòng
+// kèm tình trạng tại thời điểm bàn giao và nhận trả.
+model UsageHandover {
+  id                String       @id @default(uuid()) @db.Uuid
+  requestId         String       @unique @map("request_id") @db.Uuid
+  request           UsageRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  handedOverBy      String       @map("handed_over_by") @db.Uuid
+  handedBy          User         @relation("HandedOverBy", fields: [handedOverBy], references: [id])
+  handedOverAt      DateTime     @map("handed_over_at") @db.Timestamptz
+  conditionNote     String?      @map("condition_note")
+  handoverItems     Json         @default("[]") @map("handover_items")
+  returnedBy        String?      @map("returned_by") @db.Uuid
+  returner          User?        @relation("ReturnedBy", fields: [returnedBy], references: [id], onDelete: Restrict)
+  returnedAt        DateTime?    @map("returned_at") @db.Timestamptz
+  returnNote        String?      @map("return_note")
+  returnItems       Json?        @map("return_items")
+  overdueNotifiedAt DateTime?    @map("overdue_notified_at") @db.Timestamptz
+
+  @@map("usage_handover")
+}
+
+// FR-12, FR-16: quy tắc sinh chuỗi duyệt (SCRUM-17, SCRUM-21). condition_json gồm timeFrom, timeTo (HH:mm) và minParticipants.
+model ApprovalRule {
+  id            String       @id @default(uuid()) @db.Uuid
+  code          String       @unique @db.VarChar(50)
+  name          String       @db.VarChar(150)
+  priority      Int
+  conditionJson Json         @map("condition_json")
+  targetOrgId   String       @map("target_org_id") @db.Uuid
+  targetOrg     Organization @relation(fields: [targetOrgId], references: [id])
+  active        Boolean      @default(true)
+
+  @@map("approval_rule")
+}
+
+// FR-20: phiếu bảo trì tạo từ báo hỏng (SCRUM-25). status: IN_PROGRESS, DONE.
+model MaintenanceTicket {
+  id          String         @id @default(uuid()) @db.Uuid
+  incidentId  String         @unique @map("incident_id") @db.Uuid
+  incident    IncidentReport @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  equipmentId String         @map("equipment_id") @db.Uuid
+  equipment   Equipment      @relation(fields: [equipmentId], references: [id])
+  createdBy   String         @map("created_by") @db.Uuid
+  creator     User           @relation(fields: [createdBy], references: [id])
+  status      String         @db.VarChar(20)
+  startedAt   DateTime?      @map("started_at") @db.Timestamptz
+  completedAt DateTime?      @map("completed_at") @db.Timestamptz
+  note        String?
+
+  @@map("maintenance_ticket")
 }

@@ -1,10 +1,33 @@
 const { PrismaClient } = require('@prisma/client');
 const { createApp } = require('./app');
+const { createDb } = require('./repositories');
+const { createDiskStorage } = require('./storage');
+const { createAvailabilityService } = require('./services/availabilityService');
+const { createFacilityService } = require('./services/facilityService');
+const { createRequestService } = require('./services/requestService');
 
-const prisma = new PrismaClient();
-const db = { countRooms: () => prisma.room.count() };
+const jwtSecret = process.env.JWT_SECRET;
+if (!jwtSecret || jwtSecret.length < 16) {
+  console.error('Thiếu JWT_SECRET (tối thiểu 16 ký tự). Xem backend/.env.example.');
+  process.exit(1);
+}
+
+const db = createDb(new PrismaClient());
+
+// BR-07: mỗi phút chuyển các yêu cầu chờ duyệt đã đến giờ bắt đầu sang EXPIRED. Lỗi một lần quét chỉ ghi log, lần sau quét lại.
+const requests = createRequestService({ repo: db, availability: createAvailabilityService(db), storage: null });
+const expire = () => requests.expireOverdue().then((n) => n && console.log(`Đã chuyển ${n} yêu cầu quá giờ sang EXPIRED`)).catch((err) => console.error('Quét yêu cầu hết hạn lỗi:', err.message));
+expire();
+setInterval(expire, 60 * 1000).unref();
+
+// Mỗi phút nhắc nhân viên cơ sở vật chất các phòng đã quá giờ kết thúc mà chưa nhận trả, mỗi phiếu một lần.
+const facility = createFacilityService({ repo: db, storage: null });
+const overdue = () => facility.notifyOverdueReturns().then((n) => n && console.log(`Đã nhắc ${n} phòng chưa nhận trả`)).catch((err) => console.error('Quét phòng chưa nhận trả lỗi:', err.message));
+overdue();
+setInterval(overdue, 60 * 1000).unref();
 
 const port = Number(process.env.PORT) || 3000;
-createApp({ db }).listen(port, () => {
+// Mặc định đóng đăng ký tự do, tài khoản do quản trị viên cấp theo SRS (FR-01, US-17). Đặt ALLOW_SELF_REGISTRATION=true để mở.
+createApp({ db, jwtSecret, allowRegistration: process.env.ALLOW_SELF_REGISTRATION === 'true', storage: createDiskStorage(process.env.UPLOAD_DIR || './uploads') }).listen(port, () => {
   console.log(`API đang chạy tại http://localhost:${port}`);
 });
