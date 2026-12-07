@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Descriptions, Form, Input, Modal, Select, Tag, Upload, message } from 'antd';
+import { BrowserQRCodeReader } from '@zxing/browser';
 import dayjs from 'dayjs';
 import { api, isApiPending } from '../api';
 import { PendingApi } from '../components';
@@ -9,47 +10,80 @@ const at = (v) => (v ? dayjs(v).format('HH:mm DD/MM/YYYY') : null);
 // Danh sách thiết bị trong biên bản bàn giao, nhận trả (FR-17): mã tài sản kèm tình trạng lúc đó.
 const items = (list) => list.map((e) => <Tag key={e.assetCode} color={EQUIPMENT_STATUS[e.status]?.[0]}>{e.assetCode} · {EQUIPMENT_STATUS[e.status]?.[1] || e.status}</Tag>);
 
-// Quét mã QR bằng camera qua BarcodeDetector có sẵn của trình duyệt. Trình duyệt không hỗ trợ thì người dùng nhập mã.
+// Quét QR qua ZXing để hỗ trợ cả Safari iPhone, Chrome Android và máy tính.
+// BarcodeDetector chỉ có trên một số trình duyệt nên không dùng làm cách quét duy nhất.
 function QrScanner({ open, onResult, onClose }) {
   const video = useRef(null);
   const [error, setError] = useState(null);
+  const [cameras, setCameras] = useState([]);
+  const [cameraId, setCameraId] = useState(null);
   // Giữ hàm nhận kết quả trong ref để camera không bị mở lại mỗi lần trang cha vẽ lại.
   const done = useRef(onResult);
   done.current = onResult;
   useEffect(() => {
     if (!open) return undefined;
-    let stream;
-    let timer;
+    let controls;
     let stopped = false;
     setError(null);
     (async () => {
       try {
-        if (!('BarcodeDetector' in window)) throw new Error('Trình duyệt này chưa hỗ trợ quét QR. Hãy nhập mã in dưới hình QR.');
-        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        if (stopped) return;
-        video.current.srcObject = stream;
-        await video.current.play();
-        timer = setInterval(async () => {
-          const [code] = await detector.detect(video.current).catch(() => []);
-          if (code && !stopped) {
-            stopped = true;
-            done.current(code.rawValue);
-          }
-        }, 300);
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Trình duyệt này không cho phép mở camera. Hãy nhập mã in dưới hình QR.');
+        }
+        const reader = new BrowserQRCodeReader();
+        controls = await reader.decodeFromConstraints(
+          {
+            video: cameraId
+              ? { deviceId: { exact: cameraId } }
+              : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          },
+          video.current,
+          (result) => {
+            if (result && !stopped) {
+              stopped = true;
+              controls?.stop();
+              done.current(result.getText());
+            }
+          },
+        );
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        if (!stopped) {
+          setCameras(devices
+            .filter((device) => device.kind === 'videoinput')
+            .map((device, index) => ({
+              value: device.deviceId,
+              label: device.label || `Camera ${index + 1}`,
+            })));
+        }
       } catch (e) {
-        setError(e.name === 'NotAllowedError' ? 'Chưa được cấp quyền dùng camera.' : e.message);
+        if (!stopped) {
+          setError(e.name === 'NotAllowedError'
+            ? 'Chưa được cấp quyền dùng camera. Hãy cho phép Camera trong cài đặt trình duyệt rồi thử lại.'
+            : `Không thể mở camera: ${e.message || 'Hãy nhập mã in dưới hình QR.'}`);
+        }
       }
     })();
     return () => {
       stopped = true;
-      clearInterval(timer);
-      stream?.getTracks().forEach((t) => t.stop());
+      controls?.stop();
     };
-  }, [open]);
+  }, [open, cameraId]);
   return (
     <Modal title="Quét mã QR của phòng" open={open} onCancel={onClose} footer={<Button onClick={onClose}>Đóng</Button>} destroyOnHidden>
-      {error ? <Alert type="warning" showIcon title={error} /> : <video ref={video} className="qr-video" muted playsInline />}
+      {error ? <Alert type="warning" showIcon title={error} /> : (
+        <>
+          <video ref={video} className="qr-video" autoPlay muted playsInline />
+          {cameras.length > 1 && (
+            <Select
+              value={cameraId}
+              placeholder="Tự chọn camera (ưu tiên camera sau)"
+              options={[{ value: null, label: 'Tự chọn camera' }, ...cameras]}
+              onChange={setCameraId}
+              style={{ width: '100%', marginTop: 12 }}
+            />
+          )}
+        </>
+      )}
     </Modal>
   );
 }

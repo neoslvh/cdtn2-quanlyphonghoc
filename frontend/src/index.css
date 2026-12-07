@@ -92,7 +92,7 @@ body { margin: 0; font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; colo
 .precheck .ok { color: #237804; font-weight: 700; }
 .precheck .warn { color: #ad4e00; font-weight: 700; }
 .qr-image { display: block; width: 240px; height: 240px; margin: 8px auto; }
-.qr-video { width: 100%; border-radius: 8px; background: #000; }
+.qr-video { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: #000; }
 .week-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .booking-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .booking-list li { border: 1px solid var(--vlu-line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
