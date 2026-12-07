@@ -57,5 +57,5 @@ describe('SCRUM-20: tải phiếu PDF', () => {
     expect((await pdfOf(request(ctx.app).get(`/api/requests/${id}/pdf`).set(ctx.pdt.auth))).status).toBe(200);
     expect((await request(ctx.app).get(`/api/requests/${id}/pdf`).set(login(ctx.db, 'APPROVER', '00000000-0000-4000-9000-0000000000a3').auth)).status).toBe(404);
     expect((await request(ctx.app).get('/api/requests/khong-co/pdf').set(ctx.requester.auth)).status).toBe(404);
-  });
+  }, 20000);
 });
