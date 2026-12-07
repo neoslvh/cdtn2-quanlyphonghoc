@@ -76,8 +76,8 @@ test.describe('E2E-11 hoàn thiện giao diện (Plan 2)', () => {
       page.waitForEvent('popup'),
       page.getByRole('button', { name: 'Mở / In phiếu PDF' }).click(),
     ]);
-    await pdfTab.waitForLoadState('domcontentloaded');
-    expect(pdfTab.url()).toMatch(/^blob:/);
+    // Popup mở ngay ở about:blank; URL blob chỉ được gán sau khi API trả PDF.
+    await expect.poll(() => pdfTab.url(), { timeout: 20_000 }).toMatch(/^blob:/);
 
     // SCRUM-20: tải tệp PDF do máy chủ dựng, tên tệp là mã phiếu.
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải phiếu PDF' }).click()]);
