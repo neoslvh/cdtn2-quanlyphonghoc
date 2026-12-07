@@ -5,7 +5,12 @@ const { audit, missing } = require('./common');
 const TX = { maxWait: 10000, timeout: 30000 };
 
 const include = {
-  room: { select: { id: true, code: true, name: true, capacity: true, status: true } },
+  room: {
+    select: {
+      id: true, code: true, name: true, capacity: true, status: true, roomType: true,
+      building: { select: { code: true, name: true, campus: true } },
+    },
+  },
   requester: { select: { fullName: true } },
   organization: { select: { name: true } },
   equipment: true,

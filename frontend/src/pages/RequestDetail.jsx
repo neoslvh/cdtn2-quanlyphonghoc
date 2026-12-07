@@ -69,6 +69,29 @@ export default function RequestDetail() {
       setBusy(false);
     }
   };
+  // Mở đúng PDF do máy chủ dựng để bản in có cùng mẫu với tệp tải về.
+  // Mở tab trước khi await để không bị trình duyệt chặn popup sau thao tác bất đồng bộ.
+  const openPdfForPrint = async () => {
+    const pdfWindow = window.open('', '_blank');
+    setBusy(true);
+    setError(null);
+    try {
+      const url = URL.createObjectURL(await apiBlob(`/requests/${r.id}/pdf`));
+      if (!pdfWindow) {
+        Object.assign(document.createElement('a'), { href: url, download: `${r.code}.pdf` }).click();
+        message.warning('Trình duyệt đã chặn tab PDF. Phiếu đã được tải xuống để bạn mở và in.');
+      } else {
+        pdfWindow.location.replace(url);
+      }
+      // Giữ URL đủ lâu để trình xem PDF của trình duyệt tải xong trước khi giải phóng bộ nhớ.
+      setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+    } catch (err) {
+      pdfWindow?.close();
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
   const cancel = async () => {
     // Hủy phiếu đã duyệt bắt buộc có lý do để Phòng Quản trị cơ sở vật chất biết khi nhận thông báo.
     if (r.status === 'APPROVED' && !reason.trim()) return setReasonError('Nhập lý do hủy yêu cầu đã duyệt');
@@ -122,8 +145,8 @@ export default function RequestDetail() {
         <p className="print-only">In lúc {new Date().toLocaleString('vi-VN')} từ Hệ thống quản lý phòng học và thiết bị.</p>
         <div className="form-actions">
           <Button onClick={() => navigate(back)}>Về danh sách</Button>
-          {/* FR-15: phiếu chỉ in khi đã duyệt hoàn tất, để thể hiện đủ các cấp xác nhận. */}
-          {r.status === 'APPROVED' && <Button onClick={() => window.print()}>In phiếu / Lưu PDF</Button>}
+          {/* FR-15: mở đúng PDF do backend dựng, không in bố cục HTML của trang chi tiết. */}
+          {r.status === 'APPROVED' && <Button loading={busy} onClick={openPdfForPrint}>Mở / In phiếu PDF</Button>}
           {r.status === 'APPROVED' && <Button type="primary" loading={busy} onClick={downloadPdf}>Tải phiếu PDF</Button>}
           {owner && r.status === 'DRAFT' && <Button onClick={() => navigate(`/requests/${r.id}/edit`)}>Sửa</Button>}
           {canCancel && <Button danger onClick={() => setCancelling(true)}>Hủy yêu cầu</Button>}
