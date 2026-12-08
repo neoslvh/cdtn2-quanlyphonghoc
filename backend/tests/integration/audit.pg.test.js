@@ -94,15 +94,18 @@ maybe('nhật ký và thông báo trên PostgreSQL thật', () => {
     expect(log.items.map((a) => a.action).sort()).toEqual(['SCHEDULE_IMPORT_DISCARDED', 'SCHEDULE_IMPORT_PREVIEWED']);
   });
 
-  test('FR-14: thư gửi lỗi được đếm số lần; đủ số lần tối đa thì không còn trong danh sách chờ gửi', async () => {
+  test('FR-14: thư gửi lỗi được đếm số lần, chờ đến giờ gửi lại; đủ số lần tối đa thì không còn trong danh sách chờ gửi', async () => {
     const n = await prisma.notification.create({ data: { userId: requester.id, title: semester, message: 'Thử gửi email' } });
+    const now = new Date();
+    const later = new Date(now.getTime() + 60 * 1000);
     try {
-      const waiting = async () => (await db.listUnsentEmails(10000, 2)).some((x) => x.id === n.id);
-      expect(await waiting()).toBe(true);
-      await db.markEmailFailed(n.id);
-      expect(await waiting()).toBe(true);
-      await db.markEmailFailed(n.id);
-      expect(await waiting()).toBe(false);
+      const waiting = async (at) => (await db.listUnsentEmails(10000, 2, at)).some((x) => x.id === n.id);
+      expect(await waiting(now)).toBe(true);
+      await db.markEmailFailed(n.id, later);
+      expect(await waiting(now)).toBe(false);
+      expect(await waiting(later)).toBe(true);
+      await db.markEmailFailed(n.id, later);
+      expect(await waiting(later)).toBe(false);
       expect((await prisma.notification.findUnique({ where: { id: n.id } })).emailAttempts).toBe(2);
     } finally {
       await prisma.notification.delete({ where: { id: n.id } });
