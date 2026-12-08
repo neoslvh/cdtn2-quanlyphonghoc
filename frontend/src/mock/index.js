@@ -26,26 +26,30 @@ const addWorkdays = (d, n) => {
 
 // ---- Tra cứu phòng trống (FR-06) ----
 function availableRooms(q) {
+  // Như máy chủ (PR #63): mọi tham số là bộ lọc tùy chọn, from và to đi cùng nhau.
   const details = [];
+  const timed = Boolean(q.get('from') || q.get('to'));
   const from = dayjs(q.get('from'));
   const to = dayjs(q.get('to'));
-  const capacity = Number(q.get('capacity'));
-  if (!q.get('from') || !from.isValid()) details.push({ field: 'from', message: 'Chọn thời gian bắt đầu.' });
-  if (!q.get('to') || !to.isValid()) details.push({ field: 'to', message: 'Chọn thời gian kết thúc.' });
-  if (!capacity || capacity < 1) details.push({ field: 'capacity', message: 'Nhập số người tham dự.' });
-  if (!details.length) {
+  const capacity = q.get('capacity') ? Number(q.get('capacity')) : 0;
+  if (timed && (!q.get('from') || !from.isValid())) details.push({ field: 'from', message: 'Chọn thời gian bắt đầu.' });
+  if (timed && (!q.get('to') || !to.isValid())) details.push({ field: 'to', message: 'Chọn thời gian kết thúc.' });
+  if (q.get('capacity') && !(capacity >= 1)) details.push({ field: 'capacity', message: 'Nhập số người tham dự là số nguyên dương.' });
+  if (timed && !details.length) {
     if (!to.isAfter(from) || !to.isSame(from, 'day')) details.push({ field: 'to', message: 'Giờ kết thúc phải sau giờ bắt đầu và trong cùng ngày.' });
     else if (to.hour() * 60 + to.minute() > 21 * 60 + 30) details.push({ field: 'to', message: 'Giờ kết thúc không muộn hơn 21:30.' });
   }
   if (details.length) throw bad(details);
+  const kw = (q.get('q') || '').trim().toLowerCase();
   const need = (q.get('equipment') || '').split(',').filter(Boolean).map((p) => p.split(':'));
   const items = rooms
     .filter((r) => r.status === 'AVAILABLE' && r.capacity >= capacity)
+    .filter((r) => !kw || `${r.code} ${r.name}`.toLowerCase().includes(kw))
     .filter((r) => !q.get('campus') || r.campus === q.get('campus'))
     .filter((r) => !q.get('roomType') || r.roomType === q.get('roomType'))
     .filter((r) => need.every(([type, qty]) => (r.equipment[type] || 0) >= Number(qty || 1)))
-    .filter((r) => !classSessions.some((s) => s.status === 'ACTIVE' && s.roomCode === r.code && overlap(s.startAt, s.endAt, from, to)))
-    .filter((r) => !requests.some((x) => x.status === 'APPROVED' && x.room.code === r.code && overlap(x.startAt, x.endAt, from, to)))
+    .filter((r) => !timed || !classSessions.some((s) => s.status === 'ACTIVE' && s.roomCode === r.code && overlap(s.startAt, s.endAt, from, to)))
+    .filter((r) => !timed || !requests.some((x) => x.status === 'APPROVED' && x.room.code === r.code && overlap(x.startAt, x.endAt, from, to)))
     .map(({ status, ...r }) => r);
   return paginate(items, q);
 }
