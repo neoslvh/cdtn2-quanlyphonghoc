@@ -49,7 +49,7 @@ export default function App() {
           <Route path="rooms" element={<Protected allow={canManageRooms}><RoomManage /></Protected>} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="qr/:token" element={<QrInfo />} />
-          <Route path="approvals" element={<Protected roles={['APPROVER']}><Approvals /></Protected>} />
+          <Route path="approvals" element={<Protected roles={['APPROVER', 'FACILITY_STAFF']}><Approvals /></Protected>} />
           <Route path="requests" element={<Protected roles={['REQUESTER', 'ADMIN']}><MyRequests /></Protected>} />
           <Route path="requests/new" element={<Protected roles={['REQUESTER']}><RequestForm /></Protected>} />
           <Route path="requests/:id" element={<Protected roles={['REQUESTER', 'ADMIN', 'FACILITY_STAFF', 'APPROVER']}><RequestDetail /></Protected>} />

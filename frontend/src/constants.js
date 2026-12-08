@@ -47,6 +47,8 @@ export const AUDIT_ENTITY = { usage_request: 'Yêu cầu', room: 'Phòng', impor
 // Cột của tệp thời khóa biểu mẫu, đúng thứ tự trong API Contract mục 1.5.5.
 export const SCHEDULE_COLUMNS = ['Học kỳ', 'Mã môn', 'Tên môn', 'Lớp', 'Thứ', 'Tiết bắt đầu', 'Số tiết', 'Mã phòng', 'Từ ngày', 'Đến ngày'];
 // Nhân viên cơ sở vật chất và quản trị viên quản lý phòng, thiết bị (API Contract mục 1.3).
+// Người duyệt bước của đơn vị mình: APPROVER, và nhân viên cơ sở vật chất cho bước của Phòng Quản trị cơ sở vật chất.
+export const canApprove = (u) => ['APPROVER', 'FACILITY_STAFF'].includes(u.role);
 export const canManageRooms = (u) => ['FACILITY_STAFF', 'ADMIN'].includes(u.role);
 // Chỉ Phòng Đào tạo và quản trị viên được nhập lịch học chính khóa (BR-12). Đây chỉ để ẩn menu, quyền thật do máy chủ kiểm tra khi có API.
 export const canManageSchedule = (u) => u.role === 'ADMIN' || (u.role === 'APPROVER' && u.organization?.name === 'Phòng Đào tạo');
