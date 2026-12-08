@@ -7,11 +7,12 @@ import { EQUIPMENT, REQUEST_STATUS, canApprove } from '../constants';
 import { useAuth } from '../auth';
 import RequestUsage from './RequestUsage';
 
-// Cuộn tới ô nhập mã QR trong khối Sử dụng phòng và đặt con trỏ vào đó.
+// Cuộn tới ô nhập mã QR trong khối Sử dụng phòng và đặt con trỏ vào đó. Chưa check-in được (chưa bàn giao, đã check-in)
+// thì không có ô nhập: cuộn tới khối Sử dụng phòng để người dùng thấy lý do.
 const focusCheckin = () => {
-  const el = document.getElementById('checkin-qr');
-  el?.scrollIntoView({ block: 'center' });
-  el?.focus();
+  const input = document.getElementById('checkin-qr');
+  (input || document.getElementById('su-dung-phong'))?.scrollIntoView({ block: 'center' });
+  input?.focus();
 };
 
 // Phiếu đã duyệt xong: nêu bước kế tiếp ở đầu trang cho người đăng ký, có nút check-in khi phòng đã bàn giao.

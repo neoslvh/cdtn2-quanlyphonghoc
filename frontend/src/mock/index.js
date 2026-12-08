@@ -355,7 +355,13 @@ const routes = [
     requests.push(r);
     return { request: saveRequest(r, b) };
   }),
-  route('GET', '/requests', (m, q) => paginate(requests.filter((r) => !q.get('status') || r.status === q.get('status')).slice().reverse(), q)),
+  route('GET', '/requests', (m, q) => {
+    const list = requests.filter((r) => !q.get('status') || r.status === q.get('status')).slice().reverse();
+    if (q.get('upcoming') !== '1') return paginate(list, q);
+    // Như máy chủ: chưa hết giờ, chưa trả phòng, sớm nhất trước.
+    const now = dayjs();
+    return paginate(list.filter((r) => dayjs(r.endAt).isAfter(now) && !r.handover?.returnedAt).sort((a, b) => dayjs(a.startAt) - dayjs(b.startAt)), q);
+  }),
   route('GET', '/requests/([^/]+)', (m) => ({ request: withCompeting(findRequest(m[1])) })),
   route('POST', '/requests/([^/]+)/cancel', (m, q, b) => {
     const r = findRequest(m[1]);
