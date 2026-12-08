@@ -162,10 +162,13 @@ function createRequestService({ repo, availability, storage, clock = () => new D
       return { fileName: `${r.code}.pdf`, buffer: await requestPdf(r, clock()) };
     },
 
-    /** Danh sách phiếu: người đăng ký thấy của mình, ADMIN và FACILITY_STAFF (để bàn giao) thấy tất cả. Trả { items, total }. */
-    async list(user, { status }, paging) {
+    /**
+     * Danh sách phiếu: người đăng ký thấy của mình, ADMIN và FACILITY_STAFF (để bàn giao) thấy tất cả. Trả { items, total }.
+     * upcoming: chỉ phiếu chưa hết giờ và chưa trả phòng, sớm nhất trước (mục Phòng sắp dùng ở Trang chủ).
+     */
+    async list(user, { status, upcoming }, paging) {
       const all = ['ADMIN', 'FACILITY_STAFF'].includes(user.role);
-      const { items, total } = await repo.listRequests({ requesterId: all ? undefined : user.id, status, ...paging });
+      const { items, total } = await repo.listRequests({ requesterId: all ? undefined : user.id, status, upcomingAt: upcoming ? clock() : undefined, ...paging });
       return { items: items.map(toRequest), total };
     },
 

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Tag } from 'antd';
-import dayjs from 'dayjs';
+import { Alert, Button, Tag } from 'antd';
 import { api } from '../api';
 import { fmtRange } from '../components';
 import { useAuth } from '../auth';
@@ -41,21 +40,22 @@ function useStats(role) {
 
 // Phiếu đã duyệt chưa trả phòng và chưa hết giờ, gần nhất trước. Mỗi phiếu nêu bước kế tiếp và có nút check-in khi đã
 // bàn giao, để người đăng ký không phải mở thông báo hay tìm phiếu trong danh sách.
-// ponytail: lọc trên 100 phiếu đã duyệt mới tạo nhất; thêm tham số from cho GET /requests nếu một người có nhiều hơn.
+// Máy chủ lọc và xếp (upcoming=1). Lỗi tải thì báo kèm nút thử lại, không để mục biến mất như khi không có phiếu.
 function Upcoming() {
   const navigate = useNavigate();
   const [items, setItems] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let ignore = false;
-    api('/requests?status=APPROVED&pageSize=100')
-      .then((d) => {
-        const now = dayjs();
-        const list = d.items.filter((r) => !r.handover?.returnedAt && dayjs(r.endAt).isAfter(now)).sort((a, b) => dayjs(a.startAt) - dayjs(b.startAt));
-        if (!ignore) setItems(list.slice(0, 5));
-      })
-      .catch(() => { if (!ignore) setItems([]); });
+    api('/requests?status=APPROVED&upcoming=1&pageSize=5')
+      .then((d) => { if (!ignore) { setItems(d.items); setFailed(false); } })
+      .catch(() => { if (!ignore) setFailed(true); });
     return () => { ignore = true; };
-  }, []);
+  }, [attempt]);
+  if (failed) {
+    return <Alert type="warning" showIcon style={{ marginBottom: 20 }} title="Không tải được danh sách phòng sắp dùng" action={<Button size="small" onClick={() => setAttempt((n) => n + 1)}>Thử lại</Button>} />;
+  }
   if (!items?.length) return null;
   return (
     <section className="panel" aria-label="Phòng sắp dùng">

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Alert, Button, Checkbox, DatePicker, Empty, Form, Input, InputNumber, Select, Table, Tag } from 'antd';
+import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Select, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { CAMPUSES, EQUIPMENT, ROOM_TYPE } from '../constants';
 import { nearestSlot } from '../slots';
+import { SlotPicker } from '../components';
 import RoomBookings from './RoomBookings';
 
 const PICKABLE = ['MICROPHONE', 'PROJECTOR', 'AUDIO', 'AIR_CONDITIONER'];
@@ -96,7 +97,10 @@ export default function RoomSearch() {
   const onValuesChange = (_, all) => {
     // Kiểm tra khung giờ ở giao diện trước, sai thì báo dưới ô, chưa gọi máy chủ và bỏ kết quả cũ (cả lượt đang chờ)
     // để bảng không hiện phòng của bộ lọc trước.
-    form.validateFields(['range']).then(() => later(all), () => {
+    // Kiểm tra trùng lúc với kiểm tra tự động của Form.Item thì antd từ chối kèm outOfDate mà không có lỗi trường nào:
+    // khi đó vẫn tìm như bình thường.
+    form.validateFields(['range']).then(() => later(all), (e) => {
+      if (!e?.errorFields?.length) return later(all);
       clearTimeout(timer.current);
       seq.current += 1;
       setState({ loading: false, error: null, data: null, query: null });
@@ -135,7 +139,7 @@ export default function RoomSearch() {
           <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => search(v)} onValuesChange={onValuesChange} initialValues={{ equipment: {} }}>
             <div className="form-row">
               <Form.Item label="Khung giờ sử dụng" name="range" rules={[rangeRule]} className="grow2" extra={<Button type="link" size="small" style={{ padding: 0 }} onClick={pickNearest}>Khung giờ gần nhất</Button>}>
-                <DatePicker.RangePicker showTime={{ format: 'HH:mm', minuteStep: 15 }} format="DD/MM/YYYY HH:mm" size="large" style={{ width: '100%' }} disabledDate={(d) => d.isBefore(dayjs(), 'day')} />
+                <SlotPicker disabledDate={(d) => d.isBefore(dayjs(), 'day')} />
               </Form.Item>
               <Form.Item label="Số người tham dự" name="capacity">
                 <InputNumber min={1} max={1000} size="large" style={{ width: '100%' }} placeholder="80" />

@@ -181,7 +181,7 @@ export default function RequestUsage({ r, owner, onChange }) {
   const canCheckin = Boolean(h) && !returned && !r.checkin;
   const canReport = Boolean(r.checkin) && !returned;
   return (
-    <div className="panel no-print">
+    <div className="panel no-print" id="su-dung-phong">
       <h2>Sử dụng phòng</h2>
       <Descriptions column={1} size="small" bordered>
         <Descriptions.Item label="Bàn giao">{h ? `${at(h.handedOverAt)}${h.handedOverBy ? `, ${h.handedOverBy}` : ''}${h.conditionNote ? `. ${h.conditionNote}` : ''}` : 'Chưa bàn giao'}</Descriptions.Item>
