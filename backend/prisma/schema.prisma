@@ -263,6 +263,8 @@ model Notification {
   readAt    DateTime?     @map("read_at") @db.Timestamptz
   // FR-14: đã gửi email lúc nào; null là chưa gửi (tác vụ gửi email chỉ chạy khi có SMTP_URL).
   emailedAt DateTime?     @map("emailed_at") @db.Timestamptz
+  // Số lần gửi email lỗi; đủ 5 lần thì thôi gửi.
+  emailAttempts Int       @default(0) @map("email_attempts")
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([userId, readAt])
