@@ -17,7 +17,7 @@ const toUser = (u) => ({
   role: u.role,
   status: u.status,
   mustChangePassword: Boolean(u.mustChangePassword),
-  organization: u.organization && { id: u.organization.id, name: u.organization.name, type: u.organization.type },
+  organization: u.organization && { id: u.organization.id, name: u.organization.name, type: u.organization.type, managesSchedule: Boolean(u.organization.managesSchedule) },
 });
 
 const validFullName = (v) => typeof v === 'string' && v.trim().length >= 2 && v.trim().length <= 150;
