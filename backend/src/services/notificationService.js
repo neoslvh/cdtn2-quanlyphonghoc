@@ -11,6 +11,27 @@ const toNotification = (n) => ({
   createdAt: n.createdAt.toISOString(),
 });
 
+const EMAIL_BATCH = 50;
+
+/**
+ * Gửi email cho các thông báo chưa gửi (FR-14): tiêu đề là tiêu đề thông báo, nội dung kèm đường dẫn tới phiếu nếu có appUrl.
+ * Lỗi gửi một thư chỉ ghi log và để lần quét sau thử lại, các thư khác vẫn gửi. Trả số thư đã gửi.
+ */
+async function sendPendingEmails(repo, mailer, { appUrl, clock = () => new Date(), log = console } = {}) {
+  let sent = 0;
+  for (const n of await repo.listUnsentEmails(EMAIL_BATCH)) {
+    const link = appUrl && n.requestId ? `\n\nXem chi tiết: ${appUrl.replace(/\/$/, '')}/requests/${n.requestId}` : '';
+    try {
+      await mailer.send({ to: n.user.email, subject: n.title, text: `${n.message}${link}` });
+    } catch (err) {
+      log.error(`Gửi email thông báo ${n.id} lỗi:`, err.message);
+      continue;
+    }
+    if (await repo.markEmailed(n.id, clock())) sent++;
+  }
+  return sent;
+}
+
 function createNotificationService(repo) {
   return {
     /** Danh sách thông báo của người dùng, mới nhất trước, kèm số thông báo chưa đọc. Nhận unread='true' để chỉ lấy chưa đọc. */
@@ -32,4 +53,4 @@ function createNotificationService(repo) {
   };
 }
 
-module.exports = { createNotificationService, toNotification };
+module.exports = { createNotificationService, toNotification, sendPendingEmails };

@@ -20,6 +20,15 @@ function createApprovalRuleRepo(prisma) {
     createApprovalRule: ({ condition, ...data }, log) => write((tx) => tx.approvalRule.create({ data: { ...data, conditionJson: condition }, include }), log),
     updateApprovalRule: (id, { condition, ...data }, log) =>
       write((tx) => tx.approvalRule.update({ where: { id }, data: { ...data, ...(condition ? { conditionJson: condition } : {}) }, include }), log),
+    /** Giá trị một mục cấu hình hệ thống, null nếu chưa có. */
+    getSetting: async (key) => ((await prisma.systemSetting.findUnique({ where: { key } })) || {}).value ?? null,
+    /** Ghi một mục cấu hình kèm nhật ký trong một giao dịch. */
+    setSetting: (key, value, log) =>
+      prisma.$transaction(async (tx) => {
+        const row = await tx.systemSetting.upsert({ where: { key }, update: { value }, create: { key, value } });
+        await audit(tx, log(row));
+        return value;
+      }),
     /** Đơn vị quản lý phòng, luôn là bước duyệt cuối. */
     findFacilityUnit: () => prisma.organization.findFirst({ where: { type: 'FACILITY_UNIT', active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
   };

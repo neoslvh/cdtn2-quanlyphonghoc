@@ -3,7 +3,7 @@ const { validation } = require('../http');
 // Tầng service: báo cáo thống kê (FR-22, SCRUM-27): tần suất sử dụng phòng, yêu cầu theo trạng thái, thiết bị hỏng theo
 // khoảng thời gian.
 
-const STATUSES = ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED'];
+const STATUSES = ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
 const MAX_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 const parseTime = (v) => {
   const d = typeof v === 'string' && /\d{2}:\d{2}/.test(v) && /(Z|[+-]\d{2}:?\d{2})$/.test(v) ? new Date(v) : null;

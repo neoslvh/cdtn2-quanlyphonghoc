@@ -9,6 +9,15 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const CODE = /^[A-Z0-9_]{2,50}$/;
 const toRule = (r) => ({ id: r.id, code: r.code, name: r.name, priority: r.priority, condition: r.condition, targetOrg: { id: r.targetOrg.id, name: r.targetOrg.name }, active: r.active });
 const snapshot = (r) => ({ code: r.code, name: r.name, priority: r.priority, condition: r.condition, targetOrgId: r.targetOrg.id, active: r.active });
+// BR-02: mặc định 3 ngày làm việc; quản trị viên đổi trong khoảng 0 đến 30.
+const DEFAULT_LEAD_WORKDAYS = 3;
+const MAX_LEAD_WORKDAYS = 30;
+
+/** Số ngày làm việc phải gửi yêu cầu trước, đọc từ cấu hình hệ thống; chưa cấu hình thì dùng mặc định. */
+async function leadWorkdays(repo) {
+  const v = await repo.getSetting('lead_workdays');
+  return Number.isInteger(v) ? v : DEFAULT_LEAD_WORKDAYS;
+}
 const dupCode = () => validation([{ field: 'code', message: 'Mã quy tắc đã tồn tại.' }]);
 
 // Kiểm tra toàn bộ nội dung quy tắc. Trả dữ liệu đã chuẩn hóa để lưu.
@@ -55,6 +64,22 @@ function createApprovalRuleService({ repo }) {
   }
 
   return {
+    /** Cấu hình hệ thống mà quản trị viên đổi được: leadWorkdays (BR-02). */
+    async getSettings() {
+      return { leadWorkdays: await leadWorkdays(repo) };
+    },
+
+    /** Đổi số ngày làm việc phải gửi trước (BR-02), ghi nhật ký giá trị trước và sau. Lỗi: VALIDATION_ERROR. */
+    async updateSettings(user, body) {
+      const v = (body || {}).leadWorkdays;
+      if (!Number.isInteger(v) || v < 0 || v > MAX_LEAD_WORKDAYS) {
+        throw validation([{ field: 'leadWorkdays', message: `Số ngày làm việc là số nguyên từ 0 đến ${MAX_LEAD_WORKDAYS}.` }]);
+      }
+      const before = await leadWorkdays(repo);
+      await repo.setSetting('lead_workdays', v, (row) => ({ userId: user.id, action: 'SETTING_UPDATED', entityType: 'system_setting', entityId: row.id, before: { leadWorkdays: before }, after: { leadWorkdays: v } }));
+      return { leadWorkdays: v };
+    },
+
     /** Quy tắc theo ưu tiên, kèm các khung giờ từ 07:00 đến 21:30 chưa có quy tắc khung giờ nào phủ. */
     async list() {
       const rules = await repo.listApprovalRules();
@@ -85,4 +110,4 @@ function createApprovalRuleService({ repo }) {
   };
 }
 
-module.exports = { createApprovalRuleService, checkRule };
+module.exports = { createApprovalRuleService, checkRule, leadWorkdays };

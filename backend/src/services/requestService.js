@@ -1,10 +1,11 @@
 const path = require('path');
 const { ApiError } = require('../errors');
 const { isUuid, validation } = require('../http');
-const { LATEST_END_MINUTES, addWorkdays, fmtVN, minutesOfDay, sameDay } = require('../timeVN');
+const { LATEST_END_MINUTES, addWorkdays, minutesOfDay, sameDay } = require('../timeVN');
 const { checkRequestBody } = require('../validators/request');
 const { requestPdf } = require('../pdf');
 const { buildChain } = require('../approvalChain');
+const { leadWorkdays } = require('./approvalRuleService');
 
 // Tầng service: quy tắc nghiệp vụ của phiếu đề xuất sử dụng phòng (FR-07, FR-08, FR-09). Không biết gì về HTTP hay SQL.
 // repo, availability, storage và clock được truyền qua constructor nên kiểm thử được mà không cần cơ sở dữ liệu hay đồng hồ thật.
@@ -12,7 +13,8 @@ const { buildChain } = require('../approvalChain');
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const FILE_EXTENSIONS = ['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg'];
 const MAX_ATTACHMENTS = 5;
-const LEAD_WORKDAYS = 3;
+// BR-07: lý do ghi vào phiếu khi hệ thống tự hủy.
+const AUTO_CANCEL_REASON = 'Hệ thống tự hủy vì đến giờ bắt đầu sử dụng mà chưa được duyệt xong.';
 
 const EQUIPMENT_LABELS = {
   PROJECTOR: 'Máy chiếu',
@@ -201,14 +203,15 @@ function createRequestService({ repo, availability, storage, clock = () => new D
       if (r.status !== 'DRAFT') throw new ApiError(409, 'INVALID_STATE', 'Chỉ gửi được yêu cầu đang ở trạng thái nháp.');
       const now = clock();
       const room = r.room;
-      // BR-02: gửi trước giờ sử dụng ít nhất 3 ngày làm việc.
-      if (r.startAt < addWorkdays(now, LEAD_WORKDAYS)) throw new ApiError(422, 'LEAD_TIME_VIOLATION', 'Phải gửi yêu cầu trước giờ sử dụng ít nhất 3 ngày làm việc.');
+      // BR-02: gửi trước giờ sử dụng ít nhất số ngày làm việc quản trị viên cấu hình (mặc định 3).
+      const lead = await leadWorkdays(repo);
+      if (r.startAt < addWorkdays(now, lead)) throw new ApiError(422, 'LEAD_TIME_VIOLATION', `Phải gửi yêu cầu trước giờ sử dụng ít nhất ${lead} ngày làm việc.`);
       // BR-09: kết thúc cùng ngày và không muộn hơn 21:30.
       if (!sameDay(r.startAt, r.endAt) || minutesOfDay(r.endAt) > LATEST_END_MINUTES) throw new ApiError(422, 'AFTER_HOURS_LIMIT', 'Thời gian kết thúc không được muộn hơn 21:30 cùng ngày.');
       // BR-08: phòng phải đang AVAILABLE.
       if (room.status !== 'AVAILABLE') throw new ApiError(409, 'ROOM_UNAVAILABLE', `Phòng ${room.code} hiện không khả dụng.`);
       if (r.participantCount > room.capacity) throw new ApiError(422, 'CAPACITY_EXCEEDED', `Số người tham dự vượt sức chứa của phòng ${room.code} (${room.capacity} chỗ).`);
-      // FR-12: chuỗi duyệt sinh từ các quy tắc đang bật (BR-03 đến BR-06), đơn vị quản lý phòng luôn là bước cuối.
+      // FR-12: chuỗi duyệt sinh từ các quy tắc đang bật (BR-03 đến BR-05), đơn vị quản lý phòng luôn là bước cuối.
       const facility = await repo.findFacilityUnit();
       if (!facility) throw new ApiError(500, 'INTERNAL_ERROR', 'Chưa cấu hình đơn vị quản lý phòng.');
       const { matched, orgs } = buildChain(await repo.listApprovalRules(), r, facility);
@@ -232,33 +235,19 @@ function createRequestService({ repo, availability, storage, clock = () => new D
     },
 
     /**
-     * BR-07: phiếu đang chờ duyệt đã đến giờ bắt đầu thì hết hạn. Gọi định kỳ từ server.js.
-     * Trả số phiếu vừa chuyển EXPIRED.
+     * BR-07: phiếu đang chờ duyệt đã đến giờ bắt đầu thì hệ thống tự hủy, kèm lý do và thông báo cho người đăng ký.
+     * Gọi định kỳ từ server.js. Trả số phiếu vừa bị hủy.
      */
-    async expireOverdue() {
-      const done = await repo.expireOverdue(clock(), (r) => `Yêu cầu ${reqCode(r.requestNo)} dùng phòng ${r.room.code} đã đến giờ bắt đầu mà chưa được duyệt xong nên đã hết hạn.`);
+    async cancelOverdue() {
+      const done = await repo.cancelOverdue(clock(), AUTO_CANCEL_REASON, (r) => `Yêu cầu ${reqCode(r.requestNo)} dùng phòng ${r.room.code} đã bị hệ thống tự hủy vì đến giờ bắt đầu mà chưa được duyệt xong.`);
       return done.length;
     },
 
-    /** Hủy phiếu nháp hoặc đang chờ duyệt (FR-09). Lỗi: NOT_FOUND, INVALID_STATE. */
-    /**
-     * Người đăng ký hủy phiếu của mình: nháp, đang chờ duyệt, hoặc đã duyệt nhưng chưa tới giờ bắt đầu và chưa bàn giao.
-     * Hủy phiếu đã duyệt bắt buộc có lý do, trả phòng về lịch trống và báo Phòng Quản trị cơ sở vật chất.
-     * Lỗi: NOT_FOUND, VALIDATION_ERROR, INVALID_STATE.
-     */
+    /** Hủy phiếu nháp hoặc đang chờ duyệt (FR-09): phiếu đã duyệt xong không hủy được (TC-09). Lỗi: NOT_FOUND, INVALID_STATE. */
     async cancel(user, id, reason) {
       const before = await owned(user, id);
-      const given = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
-      const now = clock();
-      let notice = null;
-      if (before.status === 'APPROVED') {
-        if (before.handover) throw new ApiError(409, 'INVALID_STATE', 'Phòng đã được bàn giao nên không hủy được yêu cầu.');
-        if (now >= before.startAt) throw new ApiError(409, 'INVALID_STATE', 'Chỉ hủy được yêu cầu đã duyệt trước giờ bắt đầu sử dụng.');
-        if (!given) throw validation([{ field: 'reason', message: 'Nhập lý do hủy yêu cầu đã duyệt.' }]);
-        notice = { title: 'Yêu cầu đã duyệt bị hủy', message: `Người đăng ký đã hủy yêu cầu ${reqCode(before.requestNo)} dùng phòng ${before.room.code} lúc ${fmtVN(before.startAt)}. Lý do: ${given}. Phòng đã trống lại khung giờ này.` };
-      }
-      const text = given || 'Người đăng ký hủy yêu cầu';
-      const cancelled = await repo.cancelRequest(id, text, now, { userId: user.id, action: 'REQUEST_CANCELLED', entityType: 'usage_request', entityId: id, before: { status: before.status }, after: { status: 'CANCELLED', cancelReason: text } }, notice);
+      const text = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 500) : 'Người đăng ký hủy yêu cầu';
+      const cancelled = await repo.cancelRequest(id, text, clock(), { userId: user.id, action: 'REQUEST_CANCELLED', entityType: 'usage_request', entityId: id, before: { status: before.status }, after: { status: 'CANCELLED', cancelReason: text } });
       if (!cancelled) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
       return toRequest(cancelled);
     },
