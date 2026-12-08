@@ -50,4 +50,18 @@ describe('FR-14 gửi email thông báo', () => {
     expect(await sendPendingEmails(db, ok, { log })).toBe(1);
     expect(fail.emailedAt).not.toBeNull();
   });
+
+  test('thư lỗi 5 lần thì thôi gửi, 50 thư lỗi không chặn thông báo mới phía sau', async () => {
+    const db = fakeDb();
+    const bad = login(db, 'REQUESTER');
+    const good = login(db, 'REQUESTER');
+    for (let i = 0; i < 50; i++) notify(db, bad.user.id);
+    const fresh = notify(db, good.user.id);
+    const tries = { bad: 0 };
+    const mailer = { send: async (m) => { if (m.to === bad.user.email) { tries.bad++; throw new Error('Địa chỉ không tồn tại'); } } };
+    const log = { error: () => {} };
+    for (let sweep = 0; sweep < 7; sweep++) await sendPendingEmails(db, mailer, { log });
+    expect(fresh.emailedAt).not.toBeNull();
+    expect(tries.bad).toBe(50 * 5);
+  });
 });
