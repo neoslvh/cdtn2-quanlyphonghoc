@@ -1,6 +1,7 @@
 const { ApiError, isUniqueViolation } = require('../errors');
 const { isUuid, validation } = require('../http');
 const { uncoveredWindows } = require('../approvalChain');
+const { leadWorkdays, MAX_LEAD_WORKDAYS } = require('../settings');
 
 // Tầng service: cấu hình quy tắc duyệt (FR-16, SCRUM-21). Phiếu gửi sau khi lưu dùng quy tắc mới; phiếu đã gửi giữ
 // nguyên chuỗi duyệt đã sinh. Mọi thay đổi ghi nhật ký.
@@ -9,15 +10,6 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const CODE = /^[A-Z0-9_]{2,50}$/;
 const toRule = (r) => ({ id: r.id, code: r.code, name: r.name, priority: r.priority, condition: r.condition, targetOrg: { id: r.targetOrg.id, name: r.targetOrg.name }, active: r.active });
 const snapshot = (r) => ({ code: r.code, name: r.name, priority: r.priority, condition: r.condition, targetOrgId: r.targetOrg.id, active: r.active });
-// BR-02: mặc định 3 ngày làm việc; quản trị viên đổi trong khoảng 0 đến 30.
-const DEFAULT_LEAD_WORKDAYS = 3;
-const MAX_LEAD_WORKDAYS = 30;
-
-/** Số ngày làm việc phải gửi yêu cầu trước, đọc từ cấu hình hệ thống; chưa cấu hình thì dùng mặc định. */
-async function leadWorkdays(repo) {
-  const v = await repo.getSetting('lead_workdays');
-  return Number.isInteger(v) ? v : DEFAULT_LEAD_WORKDAYS;
-}
 const dupCode = () => validation([{ field: 'code', message: 'Mã quy tắc đã tồn tại.' }]);
 
 // Kiểm tra toàn bộ nội dung quy tắc. Trả dữ liệu đã chuẩn hóa để lưu.
@@ -110,4 +102,4 @@ function createApprovalRuleService({ repo }) {
   };
 }
 
-module.exports = { createApprovalRuleService, checkRule, leadWorkdays };
+module.exports = { createApprovalRuleService, checkRule };

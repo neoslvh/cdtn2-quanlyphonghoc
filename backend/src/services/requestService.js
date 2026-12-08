@@ -5,7 +5,7 @@ const { LATEST_END_MINUTES, addWorkdays, minutesOfDay, sameDay } = require('../t
 const { checkRequestBody } = require('../validators/request');
 const { requestPdf } = require('../pdf');
 const { buildChain } = require('../approvalChain');
-const { leadWorkdays } = require('./approvalRuleService');
+const { leadWorkdays } = require('../settings');
 
 // Tầng service: quy tắc nghiệp vụ của phiếu đề xuất sử dụng phòng (FR-07, FR-08, FR-09). Không biết gì về HTTP hay SQL.
 // repo, availability, storage và clock được truyền qua constructor nên kiểm thử được mà không cần cơ sở dữ liệu hay đồng hồ thật.
