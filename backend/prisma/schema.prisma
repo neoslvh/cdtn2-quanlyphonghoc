@@ -13,6 +13,8 @@ model Organization {
   name          String         @db.VarChar(150)
   type          String         @db.VarChar(30)
   active        Boolean        @default(true)
+  // Người duyệt thuộc đơn vị này được nhập và quản lý lịch học chính khóa (BR-12).
+  managesSchedule Boolean      @default(false) @map("manages_schedule")
   users         User[]
   requests      UsageRequest[]
   approvalSteps ApprovalStep[]

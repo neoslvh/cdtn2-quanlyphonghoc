@@ -4,7 +4,7 @@ const SECRET = 'khoa-bi-mat-chi-dung-khi-kiem-thu';
 
 const ORGS = [
   { id: '00000000-0000-4000-9000-0000000000a1', name: 'Khoa Công nghệ thông tin', type: 'REQUESTER_UNIT', active: true },
-  { id: '00000000-0000-4000-9000-0000000000a2', name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT', active: true },
+  { id: '00000000-0000-4000-9000-0000000000a2', name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT', active: true, managesSchedule: true },
   { id: '00000000-0000-4000-9000-0000000000a3', name: 'Ban Giám hiệu', type: 'APPROVAL_UNIT', active: true },
   { id: '00000000-0000-4000-9000-0000000000a4', name: 'Phòng Quản trị cơ sở vật chất', type: 'FACILITY_UNIT', active: true },
   { id: '00000000-0000-4000-9000-0000000000a5', name: 'Trung tâm Hỗ trợ Sinh viên', type: 'APPROVAL_UNIT', active: true },
@@ -18,6 +18,8 @@ const RULES = [
 
 // Cơ sở dữ liệu giả trong bộ nhớ, cùng giao diện với các repository trong src/repositories. Mỗi nhóm hàm được thêm dần theo từng API.
 function fakeDb() {
+  // Bản sao riêng cho mỗi cơ sở dữ liệu giả, vì kiểm thử quản lý đơn vị sửa danh mục.
+  const orgs = ORGS.map((o) => ({ managesSchedule: false, ...o }));
   const users = [];
   const buildings = [{ id: 'b-a', code: 'A', name: 'Tòa A', campus: 'Cơ sở 1' }];
   const rooms = [];
@@ -29,8 +31,10 @@ function fakeDb() {
   const equipment = [];
   const incidents = [];
   const tickets = [];
-  const rules = RULES.map((r, i) => ({ id: `00000000-0000-4000-9100-${String(i + 1).padStart(12, '0')}`, code: r.code, name: r.name, priority: r.priority, condition: { ...r.condition }, targetOrgId: ORGS[r.org].id, active: true }));
-  const ruleView = (r) => ({ ...r, targetOrg: ORGS.find((o) => o.id === r.targetOrgId) });
+  const rules = RULES.map((r, i) => ({ id: `00000000-0000-4000-9100-${String(i + 1).padStart(12, '0')}`, code: r.code, name: r.name, priority: r.priority, condition: { ...r.condition }, targetOrgId: orgs[r.org].id, active: true }));
+  const ruleView = (r) => ({ ...r, targetOrg: orgs.find((o) => o.id === r.targetOrgId) });
+  const orgUsed = (oid) =>
+    users.some((u) => u.organizationId === oid) || requests.some((r) => r.organizationId === oid || (r.steps || []).some((st) => st.approverOrgId === oid)) || rules.some((r) => r.targetOrgId === oid);
   let requestNo = 0;
   const bookings = [];
   const overlaps = (x, from, to) => x.startAt < to && from < x.endAt;
@@ -63,11 +67,36 @@ function fakeDb() {
     rules,
     tickets,
     countRooms: async () => rooms.length,
-    findOrganization: async (oid) => ORGS.find((o) => o.id === oid) || null,
-    listOrganizations: async () => ORGS,
+    findOrganization: async (oid) => orgs.find((o) => o.id === oid) || null,
+    listOrganizations: async () => orgs.filter((o) => o.active),
+    // inUse: có người dùng, phiếu, bước duyệt hoặc quy tắc duyệt tham chiếu đơn vị.
+    findOrganizationWithUsage: async (oid) => {
+      const o = orgs.find((x) => x.id === oid);
+      return o ? { ...o, inUse: orgUsed(oid) } : null;
+    },
+    listAllOrganizations: async () => orgs.map((o) => ({ ...o, inUse: orgUsed(o.id) })),
+    findOrganizationByNameCI: async (name) => orgs.find((o) => o.name.toLowerCase() === name.toLowerCase()) || null,
+    countActiveOrganizations: async (type) => orgs.filter((o) => o.type === type && o.active).length,
+    countActiveRulesTargeting: async (oid) => rules.filter((r) => r.targetOrgId === oid && r.active).length,
+    createOrganization: async (data, log) => {
+      const o = { id: `00000000-0000-4000-9000-${String(orgs.length + 100).padStart(12, '0')}`, ...data };
+      orgs.push(o);
+      audit.push({ ...log(o), createdAt: new Date() });
+      return { ...o, inUse: false };
+    },
+    updateOrganization: async (oid, data, log) => {
+      const o = Object.assign(orgs.find((x) => x.id === oid), data);
+      audit.push({ ...log(o), createdAt: new Date() });
+      return { ...o, inUse: orgUsed(oid) };
+    },
+    deleteOrganization: async (oid, log) => {
+      const i = orgs.findIndex((x) => x.id === oid);
+      audit.push({ ...log(orgs[i]), createdAt: new Date() });
+      orgs.splice(i, 1);
+    },
     findUserById: async (uid) => {
       const u = users.find((x) => x.id === uid);
-      return u ? { ...u, organization: ORGS.find((o) => o.id === u.organizationId) } : null;
+      return u ? { ...u, organization: orgs.find((o) => o.id === u.organizationId) } : null;
     },
     findUserByEmail: async (email) => users.find((u) => u.email === email) || null,
     // trùng lịch
@@ -181,7 +210,6 @@ function fakeDb() {
       return x;
     },
     // phiếu đề xuất
-    findOrganizationByName: async (name) => ORGS.find((o) => o.name === name) || null,
     findRequest: async (rid) => requests.find((r) => r.id === rid) || null,
     createRequest: async ({ requesterId, equipment, ...data }, log) => {
       const room = rooms.find((r) => r.id === data.roomId);
@@ -190,7 +218,7 @@ function fakeDb() {
         requestNo: ++requestNo,
         requesterId,
         requesterName: (users.find((u) => u.id === requesterId) || {}).fullName,
-        organizationName: ORGS.find((o) => o.id === data.organizationId).name,
+        organizationName: orgs.find((o) => o.id === data.organizationId).name,
         status: 'DRAFT',
         createdAt: new Date(),
         submittedAt: null,
@@ -225,7 +253,7 @@ function fakeDb() {
       if (r.status !== 'DRAFT') return null;
       r.status = 'PENDING';
       r.submittedAt = now;
-      r.steps = steps.map((st) => ({ id: `step-${++seq}`, decisionReason: null, decidedAt: null, stepNo: st.stepNo, approverOrgId: st.approverOrgId, organizationName: ORGS.find((o) => o.id === st.approverOrgId).name, status: st.status }));
+      r.steps = steps.map((st) => ({ id: `step-${++seq}`, decisionReason: null, decidedAt: null, stepNo: st.stepNo, approverOrgId: st.approverOrgId, organizationName: orgs.find((o) => o.id === st.approverOrgId).name, status: st.status }));
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
@@ -441,7 +469,7 @@ function fakeDb() {
       audit.push({ ...log({ id: `setting-${key}` }), createdAt: new Date() });
       return value;
     },
-    findFacilityUnit: async () => ORGS.find((o) => o.type === 'FACILITY_UNIT') || null,
+    findFacilityUnit: async () => orgs.find((o) => o.type === 'FACILITY_UNIT') || null,
     listEquipment: async ({ roomId, equipmentType, status, q, page, pageSize }) => {
       const kw = (q || '').toLowerCase();
       const all = equipment

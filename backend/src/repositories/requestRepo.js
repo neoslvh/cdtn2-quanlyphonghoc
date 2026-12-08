@@ -38,7 +38,6 @@ function createRequestRepo(prisma) {
   const find = (id) => prisma.usageRequest.findUnique({ where: { id }, include }).then(flatRequest);
   return {
     findRequest: (id) => find(id).catch(missing),
-    findOrganizationByName: (name) => prisma.organization.findFirst({ where: { name, active: true } }),
 
     // log là mục nhật ký (hoặc hàm nhận kết quả để dựng mục nhật ký), được ghi trong cùng giao dịch với thao tác chính.
     createRequest: ({ requesterId, equipment, ...data }, log) =>

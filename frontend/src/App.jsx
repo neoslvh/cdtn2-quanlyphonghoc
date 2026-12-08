@@ -3,6 +3,7 @@ import { Spin } from 'antd';
 import { useAuth } from './auth';
 import AdminUsers from './pages/AdminUsers';
 import ApprovalRules from './pages/ApprovalRules';
+import AdminOrganizations from './pages/AdminOrganizations';
 import AuditLog from './pages/AuditLog';
 import Approvals from './pages/Approvals';
 import { canManageRooms, canManageSchedule, canViewFacility } from './constants';
@@ -59,6 +60,7 @@ export default function App() {
           <Route path="admin/users" element={<Protected roles={['ADMIN']}><AdminUsers /></Protected>} />
           <Route path="admin/reports" element={<Protected roles={['ADMIN']}><Reports /></Protected>} />
           <Route path="admin/approval-rules" element={<Protected roles={['ADMIN']}><ApprovalRules /></Protected>} />
+          <Route path="admin/organizations" element={<Protected roles={['ADMIN']}><AdminOrganizations /></Protected>} />
           <Route path="equipment" element={<Protected allow={canManageRooms}><Equipment /></Protected>} />
           <Route path="facility" element={<Protected allow={canViewFacility}><Facility /></Protected>} />
           <Route path="*" element={<NotFound />} />
