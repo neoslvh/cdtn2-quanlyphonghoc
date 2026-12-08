@@ -6,7 +6,8 @@ name: Claude review
 #   OK       không có gì cần nói thêm.
 # BLOCKED thì dừng lại. SUGGEST và OK thì tự gộp vào staging (merge commit, giữ nguyên các commit và giữ lại nhánh cá nhân) sau khi CI xanh.
 # Dán nhãn no-auto-merge lên PR để Claude chỉ review, không tự gộp (dùng khi muốn sửa gợi ý trước).
-# Cần secret ANTHROPIC_API_KEY (Settings > Secrets and variables > Actions). Thiếu secret thì job tự bỏ qua.
+# Cần secret CLAUDE_CODE_OAUTH_TOKEN (token gói Claude Pro/Max, tạo bằng `claude setup-token`) hoặc ANTHROPIC_API_KEY
+# (Settings > Secrets and variables > Actions). Có token thì dùng token, không thì dùng API key. Thiếu cả hai thì job tự bỏ qua.
 on:
   pull_request:
     branches: [staging]
@@ -35,9 +36,9 @@ jobs:
       - name: Kiểm tra khóa API
         id: gate
         env:
-          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN || secrets.ANTHROPIC_API_KEY }}
         run: |
-          if [ -n "$KEY" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::notice::Chưa có secret ANTHROPIC_API_KEY, bỏ qua Claude review."; fi
+          if [ -n "$KEY" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::notice::Chưa có secret CLAUDE_CODE_OAUTH_TOKEN hoặc ANTHROPIC_API_KEY, bỏ qua Claude review."; fi
 
       - uses: actions/checkout@v4
         if: steps.gate.outputs.ok == 'true'
@@ -49,7 +50,8 @@ jobs:
         if: steps.gate.outputs.ok == 'true'
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && secrets.ANTHROPIC_API_KEY || '' }}
           github_token: ${{ github.token }}
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} của kho ${{ github.repository }} (nhánh ${{ github.head_ref }} vào ${{ github.base_ref }}).
