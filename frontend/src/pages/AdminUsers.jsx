@@ -7,19 +7,23 @@ import { ROLE_LABEL } from './Shell';
 const STATUS = { PENDING: ['gold', 'Chờ duyệt'], ACTIVE: ['green', 'Hoạt động'], LOCKED: ['red', 'Đã khóa'] };
 const roleOptions = Object.entries(ROLE_LABEL).map(([value, label]) => ({ value, label }));
 
-// Mật khẩu tạm chỉ hiện đúng một lần, admin sao chép gửi cho người dùng.
-function showTempPassword(user, temporaryPassword) {
-  Modal.success({
-    title: 'Mật khẩu tạm',
+// Mật khẩu tạm chỉ hiện đúng một lần. Máy chủ đã gửi qua email (emailSent) thì chỉ báo để biết; chưa gửi được thì
+// quản trị viên sao chép và tự chuyển cho người dùng.
+function showTempPassword(user, temporaryPassword, emailSent) {
+  Modal[emailSent ? 'success' : 'warning']({
+    title: emailSent ? 'Đã gửi mật khẩu tạm qua email' : 'Chưa gửi được email, hãy tự chuyển mật khẩu tạm',
     content: (
       <div>
         <p>
-          Gửi mật khẩu này cho <b>{user.fullName}</b> ({user.email}). Hệ thống sẽ không hiện lại, và người dùng phải đổi mật khẩu ở lần đăng nhập đầu.
+          {emailSent
+            ? <>Hệ thống đã gửi email đăng nhập và mật khẩu tạm tới <b>{user.fullName}</b> ({user.email}). Nếu người dùng không nhận được thư, chuyển mật khẩu dưới đây cho họ.</>
+            : <>Gửi mật khẩu này cho <b>{user.fullName}</b> ({user.email}).</>}
+          {' '}Hệ thống sẽ không hiện lại, và người dùng phải đổi mật khẩu ở lần đăng nhập đầu.
         </p>
         <Typography.Text code copyable style={{ fontSize: 18 }}>{temporaryPassword}</Typography.Text>
       </div>
     ),
-    okText: 'Đã sao chép',
+    okText: emailSent ? 'Đóng' : 'Đã sao chép',
   });
 }
 
@@ -52,7 +56,7 @@ export default function AdminUsers() {
     try {
       const d = await api(`/users/${id}`, { method: 'PATCH', body });
       message.success('Đã cập nhật tài khoản');
-      if (d.temporaryPassword) showTempPassword(d.user, d.temporaryPassword);
+      if (d.temporaryPassword) showTempPassword(d.user, d.temporaryPassword, d.emailSent);
       load();
     } catch (err) {
       message.error(err.message);
@@ -65,7 +69,7 @@ export default function AdminUsers() {
       const d = await api('/users', { method: 'POST', body: values });
       setCreating(false);
       form.resetFields();
-      showTempPassword(d.user, d.temporaryPassword);
+      showTempPassword(d.user, d.temporaryPassword, d.emailSent);
       load();
     } catch (err) {
       const fields = (err.details || []).filter((x) => x.field).map((x) => ({ name: x.field, errors: [x.message] }));
