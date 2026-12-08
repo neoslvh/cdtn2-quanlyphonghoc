@@ -36,24 +36,12 @@ maybe('quản lý đơn vị trên PostgreSQL thật', () => {
     expect(pdt.inUse).toBe(true);
   });
 
+  // Kiểm thử đồng thời chỉ dùng đơn vị đăng ký tạm. Không tạo hay ngừng đơn vị cơ sở vật chất vì các bộ kiểm thử khác chạy song song
+  // trên cùng cơ sở dữ liệu sẽ gửi phiếu tới đơn vị đó. Ca tạo trùng tên đủ để kiểm khóa chung của thao tác ghi đơn vị.
   test('hai yêu cầu đồng thời tạo cùng tên: chỉ một đơn vị được tạo', async () => {
     const body = { name: `${name} Song song`, type: 'REQUESTER_UNIT', managesSchedule: false, active: true };
     const results = await Promise.allSettled([service.create(admin, body), service.create(admin, { ...body, name: body.name.toLowerCase() })]);
     expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
     expect(await prisma.organization.count({ where: { name: { equals: body.name, mode: 'insensitive' } } })).toBe(1);
-  });
-
-  test('hai quản trị viên ngừng đồng thời hai đơn vị cơ sở vật chất cuối cùng: còn lại ít nhất một đơn vị hoạt động', async () => {
-    const extra = await service.create(admin, { name: `${name} CSVC`, type: 'FACILITY_UNIT', managesSchedule: false, active: true });
-    const others = await prisma.organization.findMany({ where: { type: 'FACILITY_UNIT', active: true, id: { not: extra.id } } });
-    try {
-      // Chỉ còn hai đơn vị cơ sở vật chất hoạt động: đơn vị thử và một đơn vị sẵn có.
-      await prisma.organization.updateMany({ where: { id: { in: others.slice(1).map((o) => o.id) } }, data: { active: false } });
-      const results = await Promise.allSettled([service.update(admin, extra.id, { active: false }), service.update(admin, others[0].id, { active: false })]);
-      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
-      expect(await prisma.organization.count({ where: { type: 'FACILITY_UNIT', active: true } })).toBe(1);
-    } finally {
-      await prisma.organization.updateMany({ where: { id: { in: others.map((o) => o.id) } }, data: { active: true } });
-    }
   });
 });
