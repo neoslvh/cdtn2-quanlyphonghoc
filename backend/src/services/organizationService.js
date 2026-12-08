@@ -21,7 +21,8 @@ function check(b) {
 
 function createOrganizationService({ repo }) {
   const notFound = () => new ApiError(404, 'NOT_FOUND', 'Không tìm thấy đơn vị.');
-  const find = async (id) => (isUuid(id) && (await repo.findOrganizationWithUsage(id))) || Promise.reject(notFound());
+  // Đọc đơn vị trong giao dịch đã giữ khóa, để dữ liệu không cũ khi hai quản trị viên cùng sửa.
+  const find = async (r, id) => (isUuid(id) && (await r.findOrganizationWithUsage(id))) || Promise.reject(notFound());
   async function uniqueName(r, name, id) {
     const same = await r.findOrganizationByNameCI(name);
     if (same && same.id !== id) throw validation([{ field: 'name', message: 'Tên đơn vị đã tồn tại.' }]);
@@ -46,10 +47,10 @@ function createOrganizationService({ repo }) {
      * cuối cùng (bước duyệt cuối của mọi phiếu) hay đơn vị đang nhận quy tắc duyệt bật. Lỗi: NOT_FOUND, VALIDATION_ERROR.
      */
     async update(user, id, body) {
-      const current = await find(id);
-      const data = check({ ...snapshot(current), ...(body || {}) });
-      if (data.type !== current.type && current.inUse) throw validation([{ field: 'type', message: 'Đơn vị đã có người dùng hoặc phiếu nên không đổi được loại.' }]);
       return repo.organizationTx(async (r) => {
+        const current = await find(r, id);
+        const data = check({ ...snapshot(current), ...(body || {}) });
+        if (data.type !== current.type && current.inUse) throw validation([{ field: 'type', message: 'Đơn vị đã có người dùng hoặc phiếu nên không đổi được loại.' }]);
         if (data.name !== current.name) await uniqueName(r, data.name, current.id);
         if (current.active && (!data.active || data.type !== current.type)) {
           if (current.type === 'FACILITY_UNIT' && (await r.countActiveOrganizations('FACILITY_UNIT')) <= 1) {
@@ -65,9 +66,11 @@ function createOrganizationService({ repo }) {
 
     /** Xóa đơn vị chưa dùng. Lỗi: NOT_FOUND, ORGANIZATION_IN_USE (409). */
     async remove(user, id) {
-      const current = await find(id);
-      if (current.inUse) throw new ApiError(409, 'ORGANIZATION_IN_USE', 'Đơn vị đã có người dùng hoặc phiếu nên không xóa được. Hãy chuyển sang ngừng hoạt động.');
-      await repo.organizationTx((r) => r.deleteOrganization(current.id, (x) => ({ userId: user.id, action: 'ORGANIZATION_DELETED', entityType: 'organization', entityId: x.id, before: snapshot(x) })));
+      await repo.organizationTx(async (r) => {
+        const current = await find(r, id);
+        if (current.inUse) throw new ApiError(409, 'ORGANIZATION_IN_USE', 'Đơn vị đã có người dùng hoặc phiếu nên không xóa được. Hãy chuyển sang ngừng hoạt động.');
+        await r.deleteOrganization(current.id, (x) => ({ userId: user.id, action: 'ORGANIZATION_DELETED', entityType: 'organization', entityId: x.id, before: snapshot(x) }));
+      });
     },
   };
 }

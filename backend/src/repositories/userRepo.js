@@ -8,6 +8,10 @@ const flatOrg = ({ _count: c, ...o }) => ({ ...o, inUse: c.users + c.requests + 
 
 // Thao tác ghi đơn vị trên client là một giao dịch đang mở: kiểm tra và ghi nằm trong cùng giao dịch.
 const orgWrites = (tx) => ({
+  findOrganizationWithUsage: async (id) => {
+    const o = await tx.organization.findUnique({ where: { id }, include: usage }).catch(missing);
+    return o && flatOrg(o);
+  },
   findOrganizationByNameCI: (name) => tx.organization.findFirst({ where: { name: { equals: name, mode: 'insensitive' } } }),
   countActiveOrganizations: (type) => tx.organization.count({ where: { type, active: true } }),
   countActiveRulesTargeting: (orgId) => tx.approvalRule.count({ where: { targetOrgId: orgId, active: true } }),
@@ -39,10 +43,6 @@ function createUserRepo(prisma) {
     findOrganization: (id) => prisma.organization.findUnique({ where: { id } }).catch(missing),
     /** Mọi đơn vị kể cả ngừng hoạt động, kèm inUse, cho trang quản trị. */
     listAllOrganizations: async () => (await prisma.organization.findMany({ orderBy: { name: 'asc' }, include: usage })).map(flatOrg),
-    findOrganizationWithUsage: async (id) => {
-      const o = await prisma.organization.findUnique({ where: { id }, include: usage }).catch(missing);
-      return o && flatOrg(o);
-    },
     /**
      * Chạy fn(orgWrites) trong một giao dịch giữ khóa chung của bảng đơn vị, để kiểm tra (tên trùng, còn đơn vị cơ sở vật chất)
      * và ghi không bị hai quản trị viên chen nhau. ponytail: khóa chung cho mọi thao tác ghi đơn vị, đủ vì quản trị viên ít và ghi hiếm.
