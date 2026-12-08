@@ -77,6 +77,9 @@ function fakeDb() {
     listAllOrganizations: async () => orgs.map((o) => ({ ...o, inUse: orgUsed(o.id) })),
     findOrganizationByNameCI: async (name) => orgs.find((o) => o.name.toLowerCase() === name.toLowerCase()) || null,
     countActiveOrganizations: async (type) => orgs.filter((o) => o.type === type && o.active).length,
+    organizationTx(fn) {
+      return fn(this);
+    },
     countActiveRulesTargeting: async (oid) => rules.filter((r) => r.targetOrgId === oid && r.active).length,
     createOrganization: async (data, log) => {
       const o = { id: `00000000-0000-4000-9000-${String(orgs.length + 100).padStart(12, '0')}`, ...data };
