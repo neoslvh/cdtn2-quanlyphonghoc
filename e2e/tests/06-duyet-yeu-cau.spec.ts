@@ -1,8 +1,8 @@
 import { APIRequestContext, expect, Page, test } from '@playwright/test';
-import { ACCOUNTS, PASSWORD, apiToken, loginAs, runTag, workdaysAhead } from './support';
+import { ACCOUNTS, apiToken, loginAs, runTag, workdaysAhead } from './support';
 
 // SCRUM-18, SCRUM-13: người duyệt xử lý yêu cầu theo chuỗi đơn vị, từ chối phải có lý do, bước cuối kiểm tra lại phòng.
-// Dữ liệu mẫu chỉ có người duyệt của Phòng Đào tạo, nên test tạo thêm người duyệt của Phòng Quản trị cơ sở vật chất bằng API quản trị.
+// Bước của Phòng Quản trị cơ sở vật chất do tài khoản mẫu csvc@qlphong.local (nhân viên cơ sở vật chất) duyệt.
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 const slots = new Set<string>();
 
@@ -35,19 +35,6 @@ async function submitted(request: APIRequestContext, purpose: string, slot = uni
   return r;
 }
 
-// Tạo người duyệt của Phòng Quản trị cơ sở vật chất, đặt mật khẩu theo PASSWORD để dùng chung hàm đăng nhập.
-async function facilityApprover(request: APIRequestContext) {
-  const admin = auth(await apiToken(request, ACCOUNTS.admin.email));
-  const orgs = (await (await request.get('/api/organizations?scope=all', { headers: admin })).json()).items;
-  const email = `csvc.duyet.${runTag()}${Math.floor(Math.random() * 1000)}@qlphong.local`;
-  const res = await request.post('/api/users', { headers: admin, data: { fullName: 'Người duyệt cơ sở vật chất', email, organizationId: orgs.find((o: { name: string }) => o.name === 'Phòng Quản trị cơ sở vật chất').id, role: 'APPROVER' } });
-  expect(res.status()).toBe(201);
-  const temp = (await res.json()).temporaryPassword;
-  const first = (await (await request.post('/api/auth/login', { data: { email, password: temp } })).json()).token;
-  expect((await request.post('/api/auth/change-password', { headers: auth(first), data: { currentPassword: temp, newPassword: PASSWORD } })).status()).toBe(200);
-  return email;
-}
-
 const row = (page: Page, code: string) => page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: code });
 
 // Hàng chờ xếp cũ trước và có thể đã dài hơn một trang, nên lật trang đến khi thấy phiếu.
@@ -71,7 +58,7 @@ const status = async (request: APIRequestContext, id: string) =>
 test.describe('E2E-08 duyệt yêu cầu (PB-13, PB-08)', () => {
   test('hai đơn vị duyệt lần lượt: yêu cầu chuyển bước rồi thành Đã duyệt, người đăng ký nhận thông báo', async ({ page, request }) => {
     const r = await submitted(request, `Duyệt hai bước ${runTag()}`);
-    const csvc = await facilityApprover(request);
+    const csvc = ACCOUNTS.facility.email;
 
     await loginAs(page, request, ACCOUNTS.approver.email, '/approvals');
     await openRequest(page, r.code);
@@ -136,7 +123,7 @@ test.describe('E2E-08 duyệt yêu cầu (PB-13, PB-08)', () => {
     const slot = uniqueSlot();
     const a = await submitted(request, `Trùng A ${runTag()}`, slot);
     const b = await submitted(request, `Trùng B ${runTag()}`, slot);
-    const csvc = await facilityApprover(request);
+    const csvc = ACCOUNTS.facility.email;
     const approve = async (who: string, code: string) => {
       await loginAs(page, request, who, '/approvals');
       await openRequest(page, code);
@@ -156,13 +143,15 @@ test.describe('E2E-08 duyệt yêu cầu (PB-13, PB-08)', () => {
     expect((await status(request, b.id)).status).toBe('PENDING');
   });
 
-  test('chỉ người duyệt vào được trang duyệt; người đăng ký và quản trị viên bị chuyển về trang chủ', async ({ page, request }) => {
-    for (const email of [ACCOUNTS.requester.email, ACCOUNTS.admin.email, ACCOUNTS.facility.email]) {
+  test('người duyệt và nhân viên cơ sở vật chất vào được trang duyệt; người đăng ký và quản trị viên bị chuyển về trang chủ', async ({ page, request }) => {
+    for (const email of [ACCOUNTS.requester.email, ACCOUNTS.admin.email]) {
       await loginAs(page, request, email, '/approvals');
       await expect(page).toHaveURL(/\/$/);
       await expect(page.getByRole('link', { name: 'Duyệt yêu cầu' })).toHaveCount(0);
     }
-    await loginAs(page, request, ACCOUNTS.approver.email, '/');
-    await expect(page.getByRole('link', { name: 'Duyệt yêu cầu' }).first()).toBeVisible();
+    for (const email of [ACCOUNTS.approver.email, ACCOUNTS.facility.email]) {
+      await loginAs(page, request, email, '/');
+      await expect(page.getByRole('link', { name: 'Duyệt yêu cầu' }).first()).toBeVisible();
+    }
   });
 });

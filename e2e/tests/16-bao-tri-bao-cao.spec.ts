@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process';
 import { APIRequestContext, expect, test } from '@playwright/test';
-import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createApprover, createRequest, handOverAndCheckin, loginAs, runTag } from './support';
+import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createRequest, handOverAndCheckin, loginAs, runTag } from './support';
 
 // E2E-19: bảo trì (SCRUM-25, TC-FR20-01, TC-FR20-03) và báo cáo thống kê (SCRUM-27, TC-FR22-01 đến TC-FR22-03).
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -19,7 +19,7 @@ test.describe('E2E-19 bảo trì và báo cáo', () => {
 
   test('báo hỏng, tạo phiếu bảo trì, hoàn tất: thiết bị Hỏng rồi Đang bảo trì rồi Tốt; báo cáo đếm báo hỏng trong khoảng', async ({ page, request }) => {
     test.skip(!PSQL, 'Cần E2E_PSQL để dời giờ phiếu về hiện tại trong cơ sở dữ liệu kiểm thử');
-    const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+    const facility = ACCOUNTS.facility.email;
     const r = await createRequest(request, { purpose: `Bảo trì ${runTag()}`, daysAhead: 150 + Math.floor(Math.random() * 1200), hour: 8, room: ROOM });
     await approveAll(request, r.id, facility);
     const room = await roomOf(request, ROOM);

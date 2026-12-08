@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process';
 import { APIRequestContext, expect, test } from '@playwright/test';
-import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createApprover, createRequest, loginAs, runTag } from './support';
+import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createRequest, loginAs, runTag } from './support';
 
 // E2E-20: các điểm chỉnh luồng đợt B. Cảnh báo phiếu chờ duyệt tranh cùng phòng (điểm 1), nhắc phòng quá giờ chưa nhận
 // trả (điểm 4), báo phiếu đã duyệt sắp dùng khi thiết bị trong phòng hỏng (điểm 5).
@@ -37,7 +37,7 @@ test.describe('E2E-20 chỉnh luồng đợt B', () => {
   });
 
   test('thiết bị trong phòng chuyển Hỏng: người đăng ký của phiếu đã duyệt sắp dùng phòng nhận thông báo', async ({ page, request }) => {
-    const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+    const facility = ACCOUNTS.facility.email;
     const r = await createRequest(request, { purpose: `Thiết bị hỏng ${runTag()}`, daysAhead: farDay(), hour: 8, room: 'B.05.04' });
     await approveAll(request, r.id, facility);
     const eq = (await roomOf(request, 'B.05.04')).equipmentItems.find((e: { equipmentType: string }) => e.equipmentType === 'PROJECTOR');
@@ -58,7 +58,7 @@ test.describe('E2E-20 chỉnh luồng đợt B', () => {
   test('phòng đã bàn giao quá giờ kết thúc mà chưa nhận trả: nhân viên cơ sở vật chất nhận nhắc một lần', async ({ page, request }) => {
     test.skip(!PSQL, 'Cần E2E_PSQL để dời giờ phiếu về hiện tại trong cơ sở dữ liệu kiểm thử');
     test.setTimeout(150_000);
-    const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+    const facility = ACCOUNTS.facility.email;
     const r = await createRequest(request, { purpose: `Chưa trả ${runTag()}`, daysAhead: farDay(), hour: 8, room: 'A.10.02' });
     await approveAll(request, r.id, facility);
     const staff = auth(await apiToken(request, ACCOUNTS.facility.email));

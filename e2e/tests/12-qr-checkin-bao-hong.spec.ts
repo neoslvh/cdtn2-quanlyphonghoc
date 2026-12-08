@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process';
 import { APIRequestContext, expect, test } from '@playwright/test';
-import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createApprover, createRequest, handOverAndCheckin, loginAs, runTag } from './support';
+import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createRequest, handOverAndCheckin, loginAs, runTag } from './support';
 
 const handover = async (request: APIRequestContext, id: string) =>
   expect((await request.post(`/api/requests/${id}/handover`, { headers: auth(await apiToken(request, ACCOUNTS.facility.email)), data: {} })).status()).toBe(200);
@@ -26,7 +26,7 @@ async function roomToken(request: APIRequestContext, roomId: string) {
   return { svg, token: /<text[^>]*>[^<]*<\/text><text[^>]*>([^<]+)<\/text>/.exec(svg)![1] };
 }
 async function approvedRequest(request: APIRequestContext) {
-  const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+  const facility = ACCOUNTS.facility.email;
   const r = await createRequest(request, { purpose: `QR ${runTag()}`, daysAhead: 150 + Math.floor(Math.random() * 1200), hour: 7 + Math.floor(Math.random() * 12), room: ROOM });
   await approveAll(request, r.id, facility);
   return r;
