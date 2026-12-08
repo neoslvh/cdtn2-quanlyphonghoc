@@ -1,8 +1,40 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Modal, Spin, Steps } from 'antd';
+import { Alert, Button, DatePicker, Modal, Select, Spin, Steps } from 'antd';
 import dayjs from 'dayjs';
 import { apiBlob, isApiPending } from './api';
 import { STEP_STATUS } from './constants';
+import { END_TIMES, START_TIMES, joinSlot, splitSlot, withStart } from './slots';
+
+// Máy cảm ứng: không bật bàn phím khi chạm vào ô ngày, ô giờ; chọn trên lịch và danh sách.
+const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+
+/**
+ * Chọn khung giờ trong một ngày: một ô ngày và hai ô giờ bắt đầu, kết thúc (bước 15 phút, 07:00 đến 21:30), dễ bấm trên
+ * điện thoại hơn ô chọn khoảng ngày giờ. Giá trị vẫn là [bắt đầu, kết thúc] như DatePicker.RangePicker để dùng trong Form.
+ * Chưa đủ ba ô thì giá trị là null; form đặt lại (undefined) thì xóa cả ba ô.
+ */
+export function SlotPicker({ id, value, onChange, disabledDate, size = 'large' }) {
+  const [parts, setParts] = useState(() => splitSlot(value));
+  useEffect(() => {
+    if (value === null) return;
+    setParts(splitSlot(value));
+  }, [value]);
+  const update = (next) => {
+    setParts(next);
+    onChange?.(joinSlot(next));
+  };
+  const times = (list, disabled) => list.map((t) => ({ value: t, label: t, disabled: disabled?.(t) }));
+  return (
+    <div className="slot-picker">
+      <DatePicker id={id} className="slot-date" size={size} format="DD/MM/YYYY" placeholder="Ngày sử dụng" aria-label="Ngày sử dụng"
+        inputReadOnly={touch} disabledDate={disabledDate} value={parts.date} onChange={(d) => update({ ...parts, date: d })} />
+      <Select size={size} placeholder="Từ giờ" aria-label="Giờ bắt đầu" showSearch={!touch} options={times(START_TIMES)}
+        value={parts.start} onChange={(t) => update(withStart(parts, t))} />
+      <Select size={size} placeholder="Đến giờ" aria-label="Giờ kết thúc" showSearch={!touch} options={times(END_TIMES, (t) => parts.start && t <= parts.start)}
+        value={parts.end} onChange={(t) => update({ ...parts, end: t })} />
+    </div>
+  );
+}
 
 // Khoảng thời gian dạng "08:00 09/11/2026 đến 10:00".
 export const fmtRange = (startAt, endAt) => `${dayjs(startAt).format('HH:mm DD/MM/YYYY')} đến ${dayjs(endAt).format('HH:mm')}`;

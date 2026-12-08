@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, Button, DatePicker, Form, Input, InputNumber, Result, Select, Tag, Upload, message } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, Result, Select, Tag, Upload, message } from 'antd';
 import dayjs from 'dayjs';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { CompetingAlert, ConflictAlert, StepsView, fmtRange } from '../components';
+import { CompetingAlert, ConflictAlert, SlotPicker, StepsView, fmtRange } from '../components';
 import { CAMPUSES, EQUIPMENT, REQUEST_STATUS, ROOM_TYPE } from '../constants';
 
 // WF-03: phiếu đề xuất sử dụng phòng (FR-07). Lưu nháp chỉ kiểm tra định dạng, gửi mới kiểm tra toàn bộ quy tắc ở máy chủ.
@@ -236,9 +236,9 @@ export default function RequestForm() {
                 label="Thời gian sử dụng"
                 name="range"
                 className="grow2"
-                rules={[{ required: true, message: 'Chọn thời gian' }, { validator: (_, v) => (!v || v[1].isSame(v[0], 'day') ? Promise.resolve() : Promise.reject(new Error('Bắt đầu và kết thúc phải cùng một ngày'))) }]}
+                rules={[{ required: true, message: 'Chọn ngày, giờ bắt đầu và giờ kết thúc' }, { validator: (_, v) => (!v || v[1].isSame(v[0], 'day') ? Promise.resolve() : Promise.reject(new Error('Bắt đầu và kết thúc phải cùng một ngày'))) }]}
               >
-                <DatePicker.RangePicker showTime={{ format: 'HH:mm', minuteStep: 15 }} format="DD/MM/YYYY HH:mm" size="large" style={{ width: '100%' }} />
+                <SlotPicker />
               </Form.Item>
               <Form.Item label="Số người tham dự" name="participantCount" rules={[{ required: true, message: 'Nhập số người' }]}>
                 <InputNumber min={1} max={1000} size="large" style={{ width: '100%' }} />
