@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Descriptions, Input, Modal, Spin, Tag, message } from 'antd';
 import { api, apiBlob } from '../api';
 import { CompetingAlert, ConflictAlert, StepsView, fmtRange } from '../components';
-import { EQUIPMENT, REQUEST_STATUS } from '../constants';
+import { EQUIPMENT, REQUEST_STATUS, canApprove } from '../constants';
 import { useAuth } from '../auth';
 import RequestUsage from './RequestUsage';
 
@@ -14,7 +14,7 @@ export default function RequestDetail() {
   const { user } = useAuth();
   const navigate = useNavigate();
   // Người duyệt vào chi tiết từ trang duyệt yêu cầu nên quay về đó.
-  const back = user.role === 'APPROVER' ? '/approvals' : '/requests';
+  const back = canApprove(user) ? '/approvals' : '/requests';
   const [r, setR] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -113,7 +113,7 @@ export default function RequestDetail() {
       <div className="app-content">
         {error && (error.code === 'ROOM_CONFLICT' ? <ConflictAlert error={error} /> : <Alert type="error" showIcon title={error.message} style={{ marginBottom: 16 }} />)}
         {r.cancelReason && <Alert type="warning" showIcon title={`Lý do hủy: ${r.cancelReason}`} style={{ marginBottom: 16 }} />}
-        <CompetingAlert items={r.competing} forApprover={user.role === 'APPROVER'} />
+        <CompetingAlert items={r.competing} forApprover={canApprove(user)} />
         <div className="panel">
           <h2>Thông tin yêu cầu</h2>
           <Descriptions column={{ xs: 1, md: 2 }} size="small" bordered>

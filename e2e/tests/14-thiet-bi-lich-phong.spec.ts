@@ -1,5 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
-import { ACCOUNTS, approveAll, cleanupCreated, createApprover, createRequest, loginAs, runTag } from './support';
+import { ACCOUNTS, approveAll, cleanupCreated, createRequest, loginAs, runTag } from './support';
 
 // E2E-17: quản lý thiết bị (SCRUM-9, TC-FR04-01, TC-FR04-02) và lịch phòng (SCRUM-16, TC-FR11-01, TC-FR11-02).
 // Thiết bị thử gắn vào kho (không phòng) để không đổi số thiết bị khả dụng của phòng mà các bộ test khác dùng.
@@ -50,7 +50,7 @@ test.describe('E2E-17 thiết bị và lịch phòng', () => {
   });
 
   test('lịch phòng theo tuần và theo ngày hiện lượt đặt đã duyệt; chuyển tuần, chuyển ngày được', async ({ page, request }) => {
-    const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+    const facility = ACCOUNTS.facility.email;
     // Lượt đặt đã duyệt của các lần chạy trước không hủy được, nên thử ngày và giờ khác khi bị trùng.
     let r: Awaited<ReturnType<typeof createRequest>> | undefined;
     for (let i = 0; !r && i < 8; i++) {

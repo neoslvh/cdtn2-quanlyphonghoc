@@ -2,7 +2,7 @@ const { ApiError } = require('../errors');
 const { isUuid, validation } = require('../http');
 const { toRequest, reqCode } = require('./requestService');
 
-// Tầng service: duyệt phiếu theo chuỗi đơn vị (FR-10, FR-11). Mỗi bước chỉ do APPROVER của đơn vị đó quyết định.
+// Tầng service: duyệt phiếu theo chuỗi đơn vị (FR-10, FR-11). Mỗi bước chỉ do người duyệt (APPROVER, hoặc FACILITY_STAFF) thuộc đơn vị đó quyết định.
 function createApprovalService({ repo, availability, clock = () => new Date() }) {
   // Phiếu đang chờ và bước đang chờ của nó. Người không thuộc đơn vị của bước hiện tại thấy 403.
   async function target(user, id) {

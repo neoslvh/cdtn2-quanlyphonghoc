@@ -1,11 +1,12 @@
 const { Router } = require('express');
 const { pageParams } = require('../http');
 
-// Tầng route: duyệt phiếu (API Contract mục 1.4). Chỉ APPROVER, và service kiểm tra thêm đơn vị của bước hiện tại.
+// Tầng route: duyệt phiếu (API Contract mục 1.4). APPROVER và FACILITY_STAFF (nhân viên Phòng Quản trị cơ sở vật chất duyệt
+// bước của đơn vị mình); service kiểm tra thêm bước hiện tại có thuộc đơn vị của người duyệt không.
 function approvalRoutes({ service, guards }) {
   const router = Router();
   const { requireAuth, requireRole } = guards;
-  const approver = requireRole('APPROVER');
+  const approver = requireRole('APPROVER', 'FACILITY_STAFF');
 
   router.get('/approvals', requireAuth, approver, async (req, res) => {
     const paging = pageParams(req.query);

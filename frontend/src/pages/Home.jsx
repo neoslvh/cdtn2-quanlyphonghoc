@@ -9,7 +9,7 @@ import { ROLE_LABEL } from './Shell';
 const TILES = {
   REQUESTER: [['Tra cứu phòng trống', 'Tìm phòng còn trống theo khung giờ và thiết bị', '/rooms/search'], ['Tạo yêu cầu đăng ký', 'Lập phiếu đề xuất sử dụng phòng', '/requests/new'], ['Theo dõi yêu cầu', 'Xem trạng thái, sửa nháp và hủy yêu cầu', '/requests']],
   APPROVER: [['Tra cứu phòng trống', 'Xem phòng còn trống', '/rooms/search'], ['Duyệt yêu cầu', 'Xử lý các yêu cầu đang chờ đơn vị của bạn', '/approvals']],
-  FACILITY_STAFF: [['Tra cứu phòng trống', 'Xem phòng còn trống', '/rooms/search'], ['Bàn giao và báo hỏng', 'Bàn giao, nhận trả phòng và xử lý thiết bị hỏng', '/facility']],
+  FACILITY_STAFF: [['Tra cứu phòng trống', 'Xem phòng còn trống', '/rooms/search'], ['Duyệt yêu cầu', 'Xử lý các yêu cầu đang chờ Phòng Quản trị cơ sở vật chất', '/approvals'], ['Bàn giao và báo hỏng', 'Bàn giao, nhận trả phòng và xử lý thiết bị hỏng', '/facility']],
   ADMIN: [['Tra cứu phòng trống', 'Xem phòng còn trống', '/rooms/search'], ['Tất cả yêu cầu', 'Xem trạng thái mọi yêu cầu', '/requests'], ['Tài khoản', 'Cấp, khóa tài khoản và đặt lại mật khẩu', '/admin/users'], ['Nhật ký thao tác', 'Tra cứu ai làm gì, lúc nào, trước và sau thay đổi', '/admin/audit'], ['Báo cáo thống kê', 'Yêu cầu theo trạng thái, sử dụng phòng, thiết bị hỏng', '/admin/reports'], ['Quy tắc duyệt', 'Điều kiện chuyển phiếu tới từng đơn vị duyệt', '/admin/approval-rules']],
 };
 
@@ -17,7 +17,7 @@ const TILES = {
 const STATS = {
   REQUESTER: [['Nháp', '/requests?status=DRAFT&pageSize=1', '/requests?status=DRAFT'], ['Đang duyệt', '/requests?status=PENDING&pageSize=1', '/requests?status=PENDING'], ['Đã duyệt', '/requests?status=APPROVED&pageSize=1', '/requests?status=APPROVED']],
   APPROVER: [['Đang chờ đơn vị bạn', '/approvals?pageSize=1', '/approvals']],
-  FACILITY_STAFF: [['Báo hỏng mới', '/incidents?status=OPEN&pageSize=1', '/facility']],
+  FACILITY_STAFF: [['Đang chờ đơn vị bạn', '/approvals?pageSize=1', '/approvals'], ['Báo hỏng mới', '/incidents?status=OPEN&pageSize=1', '/facility']],
   ADMIN: [['Yêu cầu đang duyệt', '/requests?status=PENDING&pageSize=1', '/requests?status=PENDING'], ['Yêu cầu đã duyệt', '/requests?status=APPROVED&pageSize=1', '/requests?status=APPROVED'], ['Tài khoản chờ duyệt', '/users?status=PENDING', '/admin/users']],
 };
 

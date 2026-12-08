@@ -140,6 +140,20 @@ describe('từ chối và phân quyền', () => {
     const draft = (await request(ctx.app).post('/api/requests').set(ctx.requester.auth).send({ organizationId: CNTT, roomId: ctx.room.id, purpose: 'Nháp', startAt: day(10, 8), endAt: day(10, 9), participantCount: 5 })).body.request.id;
     expect((await approve(ctx, ctx.pdt, draft)).status).toBe(409);
   });
+
+  test('nhân viên cơ sở vật chất duyệt được bước của Phòng Quản trị cơ sở vật chất, không duyệt được bước của đơn vị khác', async () => {
+    const ctx = setup();
+    const staff = login(ctx.db, 'FACILITY_STAFF', CSVC);
+    const otherStaff = login(ctx.db, 'FACILITY_STAFF', PDT);
+    const id = await submitted(ctx);
+    expect((await approve(ctx, staff, id)).body.error.code).toBe('FORBIDDEN'); // bước đầu của Phòng Đào tạo
+    await approve(ctx, ctx.pdt, id);
+    expect((await request(ctx.app).get('/api/approvals').set(staff.auth)).body.total).toBe(1);
+    expect((await approve(ctx, otherStaff, id)).status).toBe(403);
+    const done = await approve(ctx, staff, id, { reason: 'Phòng sẵn sàng' });
+    expect([done.status, done.body.request.status]).toEqual([200, 'APPROVED']);
+    expect((await request(ctx.app).get('/api/approvals?scope=handled').set(staff.auth)).body.total).toBe(1);
+  });
 });
 
 describe('người duyệt xem phiếu đã qua đơn vị mình', () => {

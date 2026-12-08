@@ -46,14 +46,15 @@ Số lượng thiết bị hiện được kiểm tra theo tồn kho của từn
 
 ### 2.2. Tài khoản mẫu
 
-Mật khẩu mặc định của ba tài khoản dưới đây là `Demo@12345` (đổi bằng biến `SEED_PASSWORD`). Chỉ dùng cho phát triển và demo.
+Mỗi bộ phận dùng một tài khoản mẫu. Mật khẩu mặc định của các tài khoản dưới đây là `Demo@12345` (đổi bằng biến `SEED_PASSWORD`). Chỉ dùng cho phát triển và demo.
 
 | Email | Vai trò |
 |---|---|
 | admin@qlphong.local | ADMIN, duyệt tài khoản tại mục Tài khoản |
-| csvc@qlphong.local | FACILITY_STAFF |
+| csvc@qlphong.local | FACILITY_STAFF, Phòng Quản trị cơ sở vật chất: duyệt bước cuối, bàn giao, nhận trả, xử lý báo hỏng và bảo trì |
 | daotao@qlphong.local | APPROVER, Phòng Đào tạo (phiếu giờ hành chính) |
 | tthtsv@qlphong.local | APPROVER, Trung tâm Hỗ trợ Sinh viên (phiếu sau 18:00) |
+| sv01@qlphong.local | REQUESTER, Khoa Công nghệ thông tin: tra cứu phòng, lập và theo dõi yêu cầu |
 
 Tài khoản do quản trị viên cấp (FR-01, US-17): ADMIN vào mục Tài khoản, chọn Thêm tài khoản, hệ thống sinh mật khẩu tạm và chỉ hiện một lần. Người dùng bắt buộc đổi mật khẩu ở lần đăng nhập đầu, cũng như sau khi ADMIN đặt lại mật khẩu. Hiện chưa tích hợp được tài khoản của trường nên không dùng đăng nhập một lần (SSO).
 

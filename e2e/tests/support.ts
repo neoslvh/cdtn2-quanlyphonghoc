@@ -93,7 +93,7 @@ export async function createApprover(request: APIRequestContext, orgName: string
   return email;
 }
 
-/** Duyệt hết các bước của một phiếu qua API: Phòng Đào tạo bằng tài khoản mẫu, bước cuối bằng người duyệt cơ sở vật chất. */
+/** Duyệt hết các bước của một phiếu qua API: Phòng Đào tạo bằng tài khoản mẫu, bước cuối bằng nhân viên cơ sở vật chất. */
 // Tài khoản duyệt của các đơn vị không có tài khoản mẫu (ví dụ Trung tâm Hỗ trợ Sinh viên), tạo một lần cho mỗi lần chạy.
 const extraApprovers: Record<string, string> = {};
 
