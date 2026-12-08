@@ -17,6 +17,18 @@ function createAuditRepo(prisma) {
 
     createNotification: (entry) => notify(prisma, entry),
 
+    /** Thông báo chưa gửi email, cũ trước, kèm email người nhận đang hoạt động (FR-14). */
+    listUnsentEmails: (limit) =>
+      prisma.notification.findMany({
+        where: { emailedAt: null, user: { status: 'ACTIVE' } },
+        orderBy: { createdAt: 'asc' },
+        take: limit,
+        select: { id: true, title: true, message: true, requestId: true, user: { select: { email: true } } },
+      }),
+
+    /** Đánh dấu đã gửi email; có điều kiện emailed_at còn trống nên hai lần quét chồng nhau không ghi đè. Trả true nếu vừa đánh dấu. */
+    markEmailed: async (id, now) => (await prisma.notification.updateMany({ where: { id, emailedAt: null }, data: { emailedAt: now } })).count === 1,
+
     /** Thông báo của một người, mới nhất trước. unread chỉ lấy thông báo chưa đọc. Trả { items, total, unread }. */
     listNotifications: async ({ userId, unread, page, pageSize }) => {
       const where = { userId, ...(unread ? { readAt: null } : {}) };

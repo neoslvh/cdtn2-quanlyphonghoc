@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import { CAMPUSES } from '../constants';
 import { ApiError } from '../errors';
 import { facilityRoutes } from './facility';
-import { classSessions, expandSessions, importBatches, nextId, notifications, periodSlots, requests, rooms, SEMESTER } from './db';
+import { classSessions, expandSessions, importBatches, nextId, notifications, periodSlots, requests, rooms, SEMESTER, settings } from './db';
 
 // Máy chủ giả cho các API chưa có ở backend: phòng, yêu cầu, lịch học chính khóa. Mã lỗi và thứ tự kiểm tra theo API Contract v1.0.
 // Khi backend làm xong, đặt VITE_API_MOCK=false để màn hình gọi API thật mà không phải sửa gì khác.
@@ -150,7 +150,7 @@ function submitRequest(r) {
   const start = dayjs(r.startAt);
   const end = dayjs(r.endAt);
   const room = rooms.find((x) => x.id === r.room.id);
-  if (start.isBefore(addWorkdays(dayjs(), 3))) throw new ApiError(422, 'LEAD_TIME_VIOLATION', 'Phải gửi yêu cầu trước giờ sử dụng ít nhất 3 ngày làm việc.');
+  if (start.isBefore(addWorkdays(dayjs(), settings.leadWorkdays))) throw new ApiError(422, 'LEAD_TIME_VIOLATION', `Phải gửi yêu cầu trước giờ sử dụng ít nhất ${settings.leadWorkdays} ngày làm việc.`);
   if (!end.isSame(start, 'day') || end.hour() * 60 + end.minute() > 21 * 60 + 30) throw new ApiError(422, 'AFTER_HOURS_LIMIT', 'Thời gian kết thúc không được muộn hơn 21:30 cùng ngày.');
   if (room.status !== 'AVAILABLE') throw new ApiError(409, 'ROOM_UNAVAILABLE', `Phòng ${room.code} hiện không khả dụng.`);
   if (r.participantCount > room.capacity) throw new ApiError(422, 'CAPACITY_EXCEEDED', `Số người tham dự vượt sức chứa của phòng ${room.code} (${room.capacity} chỗ).`);
@@ -355,15 +355,9 @@ const routes = [
   route('GET', '/requests/([^/]+)', (m) => ({ request: withCompeting(findRequest(m[1])) })),
   route('POST', '/requests/([^/]+)/cancel', (m, q, b) => {
     const r = findRequest(m[1]);
-    const given = (b && String(b.reason || '').trim()) || '';
-    // Phiếu đã duyệt hủy được trước giờ bắt đầu khi chưa bàn giao, bắt buộc lý do (giống máy chủ thật).
-    if (r.status === 'APPROVED') {
-      if (r.handover) throw new ApiError(409, 'INVALID_STATE', 'Phòng đã được bàn giao nên không hủy được yêu cầu.');
-      if (!dayjs().isBefore(r.startAt)) throw new ApiError(409, 'INVALID_STATE', 'Chỉ hủy được yêu cầu đã duyệt trước giờ bắt đầu sử dụng.');
-      if (!given) throw new ApiError(400, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ.', [{ field: 'reason', message: 'Nhập lý do hủy yêu cầu đã duyệt.' }]);
-    } else if (!['DRAFT', 'PENDING'].includes(r.status)) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
+    if (!['DRAFT', 'PENDING'].includes(r.status)) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
     r.status = 'CANCELLED';
-    r.cancelReason = given || 'Người đăng ký hủy yêu cầu';
+    r.cancelReason = (b && String(b.reason || '').trim()) || 'Người đăng ký hủy yêu cầu';
     r.steps = r.steps.map((s) => (['PENDING', 'WAITING'].includes(s.status) ? { ...s, status: 'CANCELLED' } : s));
     return { request: r };
   }),

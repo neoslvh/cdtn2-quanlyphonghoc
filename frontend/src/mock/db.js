@@ -58,3 +58,5 @@ export const classSessions = seed.flatMap((s) =>
 export const importBatches = [];
 export const requests = [];
 export const notifications = [];
+// Cấu hình hệ thống (BR-02), như bảng system_setting ở máy chủ.
+export const settings = { leadWorkdays: 3 };

@@ -59,6 +59,8 @@ Tài khoản do quản trị viên cấp (FR-01, US-17): ADMIN vào mục Tài k
 
 Trang đăng ký tự do (/register, tài khoản chờ ADMIN duyệt) có sẵn nhưng mặc định tắt. Đặt biến môi trường `ALLOW_SELF_REGISTRATION=true` cho API để mở.
 
+Gửi email thông báo (FR-14): đặt `SMTP_URL` (ví dụ `smtps://tai-khoan:mat-khau@smtp.example.com:465`) và `MAIL_FROM` cho API, mỗi thông báo trên hệ thống sẽ được gửi thêm qua email tới người nhận. Không đặt thì chỉ thông báo trên hệ thống. Tài khoản và mật khẩu SMTP đặt trong biến môi trường của máy chủ (Render: Environment), không ghi vào mã.
+
 ## 3. Chạy trực tiếp trên máy
 
 Cách này dùng khi lập trình, cần Node.js 24 và PostgreSQL đã cài sẵn.

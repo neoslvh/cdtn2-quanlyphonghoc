@@ -10,7 +10,45 @@ const describe = (c = {}) => [
   c.minParticipants ? `từ ${c.minParticipants} người` : null,
 ].filter(Boolean).join(', ');
 
-// Quy tắc duyệt (FR-16, SCRUM-21): điều kiện nào thì phiếu chuyển tới đơn vị nào, theo BR-03 đến BR-06.
+// BR-02: số ngày làm việc phải gửi yêu cầu trước giờ sử dụng, quản trị viên đổi được (mặc định 3).
+function LeadTimeSetting() {
+  const [value, setValue] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api('/settings').then((d) => { setValue(d.leadWorkdays); setSaved(d.leadWorkdays); }).catch(() => {});
+  }, []);
+  if (saved === null) return null;
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const d = await api('/settings', { method: 'PATCH', body: { leadWorkdays: value } });
+      setSaved(d.leadWorkdays);
+      message.success(`Đã lưu: gửi yêu cầu trước ít nhất ${d.leadWorkdays} ngày làm việc`);
+    } catch (err) {
+      setError((err.details || [])[0]?.message || err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="panel">
+      <h2>Thời hạn gửi yêu cầu</h2>
+      <div className="form-row" style={{ alignItems: 'center' }}>
+        <span style={{ flex: '0 0 auto' }}>Gửi trước giờ sử dụng ít nhất</span>
+        <InputNumber min={0} max={30} precision={0} value={value} onChange={setValue} status={error ? 'error' : undefined} aria-label="Số ngày làm việc phải gửi trước" style={{ flex: '0 0 auto', width: 90 }} />
+        <span style={{ flex: '0 0 auto' }}>ngày làm việc</span>
+        <Button type="primary" style={{ flex: '0 0 auto' }} loading={busy} disabled={value === saved || value === null} onClick={save}>Lưu</Button>
+      </div>
+      {error && <div role="alert" style={{ color: 'var(--ant-color-error, #ff4d4f)', marginTop: 6 }}>{error}</div>}
+      <p className="note">Theo BR-02, mặc định 3 ngày làm việc (không tính thứ bảy, chủ nhật). Áp dụng cho các yêu cầu gửi sau khi lưu.</p>
+    </div>
+  );
+}
+
+// Quy tắc duyệt (FR-16, SCRUM-21): điều kiện nào thì phiếu chuyển tới đơn vị nào, theo BR-03 đến BR-05.
 // Quản trị viên thêm, sửa, bật tắt quy tắc; máy chủ dùng các quy tắc đang bật để sinh chuỗi duyệt khi gửi phiếu.
 export default function ApprovalRules() {
   const [items, setItems] = useState([]);
@@ -95,6 +133,7 @@ export default function ApprovalRules() {
             description="Phiếu kết thúc trong khoảng này chỉ còn bước của Phòng Quản trị cơ sở vật chất. Bật lại hoặc thêm quy tắc khung giờ nếu cần đơn vị khác duyệt."
           />
         )}
+        {!pending && <LeadTimeSetting />}
         <div className="panel">
           <div className="form-row" style={{ alignItems: 'center' }}>
             <h2 style={{ margin: 0 }}>Danh sách quy tắc</h2>

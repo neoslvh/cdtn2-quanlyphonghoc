@@ -6,7 +6,7 @@ const { COLUMNS } = require('../../src/validators/schedule');
 const { fromVN } = require('../../src/timeVN');
 const { fakeDb, login, addRoom, fakeStorage } = require('../helpers');
 
-// Ba lỗi tìm được khi kiểm thử luồng toàn diện: SCRUM-31 (BR-07 hết hạn), SCRUM-32 (lý do từ chối), SCRUM-33 (lớp trùng giữa hai lần nhập).
+// Ba lỗi tìm được khi kiểm thử luồng toàn diện: SCRUM-31 (BR-07 tự hủy), SCRUM-32 (lý do từ chối), SCRUM-33 (lớp trùng giữa hai lần nhập).
 const CNTT = '00000000-0000-4000-9000-0000000000a1';
 const PDT = '00000000-0000-4000-9000-0000000000a2';
 const day = (d, h) => fromVN(2026, 11, d, h).toISOString();
@@ -26,46 +26,47 @@ async function submitted({ app, room, requester }, d = 9) {
   return id;
 }
 
-describe('SCRUM-31: phiếu đến giờ bắt đầu mà chưa duyệt xong thì hết hạn (BR-07)', () => {
+describe('SCRUM-31: phiếu đến giờ bắt đầu mà chưa duyệt xong thì hệ thống tự hủy (BR-07)', () => {
   test('đã qua giờ bắt đầu thì không duyệt, không từ chối được và không còn trong hàng chờ', async () => {
     const ctx = setup();
     const id = await submitted(ctx);
     expect((await request(ctx.app).get('/api/approvals').set(ctx.pdt.auth)).body.total).toBe(1);
     ctx.clock.now = fromVN(2026, 11, 9, 8);
     const ap = await request(ctx.app).post(`/api/requests/${id}/approve`).set(ctx.pdt.auth).send({});
-    expect([ap.status, ap.body.error.code, ap.body.error.message]).toEqual([409, 'INVALID_STATE', 'Yêu cầu đã đến giờ bắt đầu mà chưa duyệt xong nên đã hết hạn.']);
+    expect([ap.status, ap.body.error.code, ap.body.error.message]).toEqual([409, 'INVALID_STATE', 'Yêu cầu đã đến giờ bắt đầu mà chưa duyệt xong nên đã bị hệ thống tự hủy.']);
     const rj = await request(ctx.app).post(`/api/requests/${id}/reject`).set(ctx.pdt.auth).send({ reason: 'Muộn' });
     expect([rj.status, rj.body.error.code]).toEqual([409, 'INVALID_STATE']);
     expect((await request(ctx.app).get('/api/approvals').set(ctx.pdt.auth)).body.total).toBe(0);
     expect(ctx.db.bookings).toHaveLength(0);
   });
 
-  test('tác vụ hết hạn chuyển EXPIRED, hủy các bước còn chờ, báo người đăng ký và ghi nhật ký; phiếu chưa tới giờ giữ nguyên', async () => {
+  test('tác vụ tự hủy: phiếu Đã hủy kèm lý do, hủy các bước còn chờ, báo người đăng ký và ghi nhật ký; phiếu chưa tới giờ giữ nguyên', async () => {
     const ctx = setup();
     const due = await submitted(ctx, 9);
     const later = await submitted(ctx, 10);
-    expect(await ctx.service.expireOverdue()).toBe(0);
+    expect(await ctx.service.cancelOverdue()).toBe(0);
     ctx.clock.now = fromVN(2026, 11, 9, 9);
-    expect(await ctx.service.expireOverdue()).toBe(1);
+    expect(await ctx.service.cancelOverdue()).toBe(1);
     const r = (await request(ctx.app).get(`/api/requests/${due}`).set(ctx.requester.auth)).body.request;
-    expect([r.status, r.steps.map((s) => s.status)]).toEqual(['EXPIRED', ['CANCELLED', 'CANCELLED']]);
+    expect([r.status, r.cancelReason, r.steps.map((s) => s.status)]).toEqual(['CANCELLED', 'Hệ thống tự hủy vì đến giờ bắt đầu sử dụng mà chưa được duyệt xong.', ['CANCELLED', 'CANCELLED']]);
     expect((await request(ctx.app).get(`/api/requests/${later}`).set(ctx.requester.auth)).body.request.status).toBe('PENDING');
     const inbox = (await request(ctx.app).get('/api/notifications').set(ctx.requester.auth)).body.items;
-    expect(inbox[0]).toMatchObject({ requestId: due, title: 'Yêu cầu sử dụng phòng đã hết hạn' });
-    expect(inbox[0].message).toMatch(/^Yêu cầu REQ-\d+ dùng phòng A\.10\.01 đã đến giờ bắt đầu mà chưa được duyệt xong nên đã hết hạn\.$/);
-    expect(ctx.db.audit.find((a) => a.action === 'REQUEST_EXPIRED')).toMatchObject({ userId: null, entityId: due });
-    expect(await ctx.service.expireOverdue()).toBe(0); // chạy lại không xử lý lần hai
+    expect(inbox[0]).toMatchObject({ requestId: due, title: 'Yêu cầu sử dụng phòng bị hủy' });
+    expect(inbox[0].message).toMatch(/^Yêu cầu REQ-\d+ dùng phòng A\.10\.01 đã bị hệ thống tự hủy vì đến giờ bắt đầu mà chưa được duyệt xong\.$/);
+    expect(ctx.db.audit.find((a) => a.action === 'REQUEST_AUTO_CANCELLED')).toMatchObject({ userId: null, entityId: due });
+    expect(await ctx.service.cancelOverdue()).toBe(0); // chạy lại không xử lý lần hai
     const cancel = await request(ctx.app).post(`/api/requests/${due}/cancel`).set(ctx.requester.auth).send({});
     expect(cancel.status).toBe(409);
   });
 
-  test('lọc danh sách theo trạng thái EXPIRED', async () => {
+  test('phiếu tự hủy nằm trong danh sách Đã hủy kèm lý do; không còn phiếu ở trạng thái EXPIRED', async () => {
     const ctx = setup();
     await submitted(ctx);
     ctx.clock.now = fromVN(2026, 11, 10, 8);
-    await ctx.service.expireOverdue();
-    const list = await request(ctx.app).get('/api/requests?status=EXPIRED').set(ctx.requester.auth);
-    expect(list.body.items.map((r) => r.status)).toEqual(['EXPIRED']);
+    await ctx.service.cancelOverdue();
+    const list = await request(ctx.app).get('/api/requests?status=CANCELLED').set(ctx.requester.auth);
+    expect(list.body.items.map((r) => [r.status, r.cancelReason])).toEqual([['CANCELLED', 'Hệ thống tự hủy vì đến giờ bắt đầu sử dụng mà chưa được duyệt xong.']]);
+    expect((await request(ctx.app).get('/api/requests?status=EXPIRED').set(ctx.requester.auth)).body.items).toEqual([]);
   });
 });
 

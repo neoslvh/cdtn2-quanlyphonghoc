@@ -75,7 +75,7 @@ test.describe('E2E-19 bảo trì và báo cáo', () => {
     await page.getByText('Bảng số liệu').click();
     const statusTable = page.locator('.panel').filter({ hasText: 'Yêu cầu theo trạng thái' });
     await expect(statusTable.locator('tr').filter({ hasText: 'Đã duyệt' })).toContainText(String(api.requests.byStatus.APPROVED));
-    await expect(statusTable.locator('tr').filter({ hasText: 'Hết hạn' })).toContainText(String(api.requests.byStatus.EXPIRED));
+    await expect(statusTable.locator('tr').filter({ hasText: 'Đã hủy' })).toContainText(String(api.requests.byStatus.CANCELLED));
 
     await loginAs(page, request, ACCOUNTS.facility.email, '/admin/reports');
     await expect(page).toHaveURL(/\/$/);

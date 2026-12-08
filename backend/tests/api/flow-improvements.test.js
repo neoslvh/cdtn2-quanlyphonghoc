@@ -127,61 +127,31 @@ describe('điểm 5: phòng đổi tình trạng và báo hỏng trong lúc dùn
   });
 });
 
-describe('điểm 2: hủy yêu cầu đã duyệt trước giờ bắt đầu', () => {
+describe('FR-09: phiếu đã duyệt xong không hủy được (TC-09)', () => {
   const PDT = '00000000-0000-4000-9000-0000000000a2';
   const CSVC = '00000000-0000-4000-9000-0000000000a4';
-  // Gửi và duyệt đủ hai bước để có lượt đặt giữ phòng như thật.
-  async function approvedFlow(ctx, who, h1, h2) {
-    const id = await created(ctx, who, h1, h2);
-    await request(ctx.app).post(`/api/requests/${id}/submit`).set(who.auth);
-    for (const a of [ctx.pdt, ctx.csvc]) expect((await request(ctx.app).post(`/api/requests/${id}/approve`).set(a.auth).send({})).status).toBe(200);
-    return id;
-  }
-  const withApprovers = () => {
+
+  test('hủy được khi đang chờ duyệt, kể cả đã qua cấp đầu; duyệt xong cấp cuối thì báo 409 và lượt đặt giữ nguyên', async () => {
     const ctx = setup();
-    return { ...ctx, pdt: login(ctx.db, 'APPROVER', PDT), csvc: login(ctx.db, 'APPROVER', CSVC) };
-  };
-  const cancel = (ctx, id, body, who = ctx.requester) => request(ctx.app).post(`/api/requests/${id}/cancel`).set(who.auth).send(body);
+    const pdt = login(ctx.db, 'APPROVER', PDT);
+    const csvc = login(ctx.db, 'APPROVER', CSVC);
+    const sent = async (h1, h2) => {
+      const id = await created(ctx, ctx.requester, h1, h2);
+      await request(ctx.app).post(`/api/requests/${id}/submit`).set(ctx.requester.auth);
+      return id;
+    };
+    const cancel = (id) => request(ctx.app).post(`/api/requests/${id}/cancel`).set(ctx.requester.auth).send({ reason: 'Đổi kế hoạch' });
 
-  test('bắt buộc lý do; hủy xong trả lượt đặt, báo nhân viên và người duyệt cơ sở vật chất, ghi nhật ký; phòng trống lại cho phiếu khác', async () => {
-    const ctx = withApprovers();
-    const id = await approvedFlow(ctx, ctx.requester, 8, 10);
-    expect(ctx.db.bookings.find((b) => b.requestId === id).status).toBe('ACTIVE');
-    const blank = await cancel(ctx, id, { reason: '   ' });
-    expect([blank.status, blank.body.error.details[0].field]).toEqual([400, 'reason']);
-    expect((await cancel(ctx, id, { reason: 'x' }, ctx.other)).status).toBe(404);
+    const mid = await sent(8, 10);
+    await request(ctx.app).post(`/api/requests/${mid}/approve`).set(pdt.auth).send({});
+    expect((await cancel(mid)).body.request).toMatchObject({ status: 'CANCELLED', steps: [{ status: 'APPROVED' }, { status: 'CANCELLED' }] });
 
-    const res = await cancel(ctx, id, { reason: 'Hoãn hội thảo' });
-    expect(res.status).toBe(200);
-    expect(res.body.request).toMatchObject({ status: 'CANCELLED', cancelReason: 'Hoãn hội thảo' });
-    expect(res.body.request.steps.map((st) => st.status)).toEqual(['APPROVED', 'APPROVED']);
-    expect(ctx.db.bookings.find((b) => b.requestId === id).status).toBe('CANCELLED');
-    for (const who of [ctx.staff, ctx.csvc]) {
-      const got = inbox(ctx, who);
-      expect(got.map((n) => n.title)).toEqual(['Yêu cầu đã duyệt bị hủy']);
-      expect(got[0].message).toMatch(/^Người đăng ký đã hủy yêu cầu REQ-\d{3} dùng phòng A\.10\.01 lúc .+\. Lý do: Hoãn hội thảo\. Phòng đã trống lại khung giờ này\.$/);
-    }
-    expect(inbox(ctx, ctx.pdt).filter((n) => n.title === 'Yêu cầu đã duyệt bị hủy')).toEqual([]);
-    expect(ctx.db.audit.find((a) => a.entityId === id && a.action === 'REQUEST_CANCELLED')).toMatchObject({ before: { status: 'APPROVED' }, after: { status: 'CANCELLED' } });
-    expect((await cancel(ctx, id, { reason: 'Lần nữa' })).status).toBe(409);
-
-    // Phòng trống lại: phiếu khác cùng giờ được duyệt tới bước cuối.
-    const next = await approvedFlow(ctx, ctx.other, 8, 10);
-    expect(ctx.db.requests.find((r) => r.id === next).status).toBe('APPROVED');
-  });
-
-  test('tới giờ bắt đầu hoặc đã bàn giao thì không hủy được', async () => {
-    const ctx = withApprovers();
-    const started = await approvedFlow(ctx, ctx.requester, 8, 10);
-    const handed = await approvedFlow(ctx, ctx.requester, 13, 15);
-    ctx.clock.now = fromVN(2026, 11, 9, 8);
-    const late = await cancel(ctx, started, { reason: 'Muộn' });
-    expect([late.status, late.body.error.message]).toEqual([409, 'Chỉ hủy được yêu cầu đã duyệt trước giờ bắt đầu sử dụng.']);
-    ctx.clock.now = fromVN(2026, 11, 9, 12, 45);
-    expect((await request(ctx.app).post(`/api/requests/${handed}/handover`).set(ctx.staff.auth).send({})).status).toBe(200);
-    const after = await cancel(ctx, handed, { reason: 'Đổi ý' });
-    expect([after.status, after.body.error.message]).toEqual([409, 'Phòng đã được bàn giao nên không hủy được yêu cầu.']);
-    expect(ctx.db.bookings.filter((b) => b.status === 'ACTIVE')).toHaveLength(2);
+    const done = await sent(13, 15);
+    for (const a of [pdt, csvc]) await request(ctx.app).post(`/api/requests/${done}/approve`).set(a.auth).send({});
+    const res = await cancel(done);
+    expect([res.status, res.body.error.message]).toEqual([409, 'Yêu cầu không còn hủy được.']);
+    expect(ctx.db.requests.find((r) => r.id === done).status).toBe('APPROVED');
+    expect(ctx.db.bookings.find((x) => x.requestId === done).status).toBe('ACTIVE');
   });
 });
 

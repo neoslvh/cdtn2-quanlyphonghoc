@@ -89,7 +89,8 @@ function QrScanner({ open, onResult, onClose }) {
 }
 
 // Báo hỏng thiết bị trong phòng đang sử dụng (FR-19): chọn thiết bị, mô tả, ảnh minh chứng tùy chọn.
-function IncidentModal({ r, open, onClose }) {
+// equipmentId chọn sẵn thiết bị khi mở từ trang mã QR của thiết bị (SRS mục 3.3).
+export function IncidentModal({ r, open, onClose, equipmentId }) {
   const [form] = Form.useForm();
   const [items, setItems] = useState(null);
   const [files, setFiles] = useState([]);
@@ -100,10 +101,11 @@ function IncidentModal({ r, open, onClose }) {
     setError(null);
     setFiles([]);
     form.resetFields();
+    if (equipmentId) form.setFieldsValue({ equipmentId });
     api(`/rooms/${r.room.id}`)
       .then((d) => setItems(d.room.equipmentItems || []))
       .catch(() => setItems([]));
-  }, [open, r, form]);
+  }, [open, r, form, equipmentId]);
 
   const send = async (v) => {
     setBusy(true);

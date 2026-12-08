@@ -14,7 +14,7 @@ const RULES = [
 const req = (h1, m1, h2, m2, n = 30) => ({ startAt: fromVN(2026, 12, 9, h1, m1), endAt: fromVN(2026, 12, 9, h2, m2), participantCount: n });
 const chain = (r, rules = RULES) => buildChain(rules, r, CSVC).orgs.map((o) => o.name);
 
-describe('chuỗi duyệt theo BR-03 đến BR-06', () => {
+describe('chuỗi duyệt theo BR-03 đến BR-05', () => {
   test('giờ hành chính: Phòng Đào tạo rồi Phòng Quản trị cơ sở vật chất; kết thúc đúng 18:00 vẫn là giờ hành chính', () => {
     expect(chain(req(8, 0, 10, 0))).toEqual(['Phòng Đào tạo', 'Phòng Quản trị cơ sở vật chất']);
     expect(chain(req(16, 0, 18, 0))).toEqual(['Phòng Đào tạo', 'Phòng Quản trị cơ sở vật chất']);

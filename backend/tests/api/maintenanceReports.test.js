@@ -90,7 +90,7 @@ describe('SCRUM-27: báo cáo thống kê', () => {
     await request(ctx.app).post('/api/incidents').set(ctx.requester.auth).field({ requestId: ctx.db.requests[0].id, equipmentId: ctx.pj.id, description: 'Hỏng' });
     const res = await summary(ctx, fromVN(2026, 11, 9), fromVN(2026, 11, 16));
     expect(res.status).toBe(200);
-    expect(res.body.requests).toEqual({ total: 4, byStatus: { DRAFT: 0, PENDING: 0, APPROVED: 3, REJECTED: 1, CANCELLED: 0, EXPIRED: 0 } });
+    expect(res.body.requests).toEqual({ total: 4, byStatus: { DRAFT: 0, PENDING: 0, APPROVED: 3, REJECTED: 1, CANCELLED: 0 } });
     expect(res.body.roomUsage).toEqual([{ roomCode: 'A.10.01', roomName: 'Phòng 1', bookings: 2, hours: 5 }, { roomCode: 'A.10.02', roomName: 'Phòng 2', bookings: 1, hours: 1 }]);
     expect(res.body.incidents).toEqual({ reports: 1, equipmentCount: 1, equipment: [{ assetCode: 'PJ-1', name: 'Máy chiếu 1', roomCode: 'A.10.01', reports: 1 }] });
     expect([res.body.brokenEquipment, res.body.openIncidents]).toEqual([1, 1]);
