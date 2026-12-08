@@ -13,19 +13,22 @@ const asDate = (v) => {
 };
 
 /**
- * Kiểm tra tham số tra cứu phòng trống (API Contract mục 1.5.2).
+ * Kiểm tra tham số tra cứu phòng (API Contract mục 1.5.2). Mọi tham số đều tùy chọn và là bộ lọc: không có from, to thì
+ * không lọc phòng bận, không có capacity thì không lọc sức chứa. from và to phải đi cùng nhau.
  * Nhận: query của GET /rooms/available.
- * Trả: { from, to, capacity, campus, roomType, equipment: [{ type, qty }], page, pageSize }.
+ * Trả: { from, to, capacity, q, campus, roomType, equipment: [{ type, qty }], page, pageSize }; from, to, capacity có thể undefined.
  * Lỗi: VALIDATION_ERROR kèm trường sai. to phải sau from, cùng ngày và không muộn hơn 21:30.
  */
 function checkAvailableQuery(q) {
   const details = [];
+  const timed = Boolean(q.from || q.to);
   const from = asDate(q.from);
   const to = asDate(q.to);
-  const capacity = Number(q.capacity);
-  if (!from) details.push({ field: 'from', message: 'Chọn thời gian bắt đầu, dạng ISO 8601 có múi giờ (ví dụ 2026-11-10T08:00:00+07:00).' });
-  if (!to) details.push({ field: 'to', message: 'Chọn thời gian kết thúc, dạng ISO 8601 có múi giờ (ví dụ 2026-11-10T10:00:00+07:00).' });
-  if (!Number.isInteger(capacity) || capacity < 1) details.push({ field: 'capacity', message: 'Nhập số người tham dự là số nguyên dương.' });
+  const capacity = q.capacity === undefined || q.capacity === '' ? undefined : Number(q.capacity);
+  if (timed && !from) details.push({ field: 'from', message: 'Chọn thời gian bắt đầu, dạng ISO 8601 có múi giờ (ví dụ 2026-11-10T08:00:00+07:00).' });
+  if (timed && !to) details.push({ field: 'to', message: 'Chọn thời gian kết thúc, dạng ISO 8601 có múi giờ (ví dụ 2026-11-10T10:00:00+07:00).' });
+  if (capacity !== undefined && (!Number.isInteger(capacity) || capacity < 1)) details.push({ field: 'capacity', message: 'Nhập số người tham dự là số nguyên dương.' });
+  if (q.q !== undefined && (typeof q.q !== 'string' || q.q.length > 50)) details.push({ field: 'q', message: 'Từ khóa tối đa 50 ký tự.' });
   if (from && to) {
     if (to <= from || !sameDay(from, to)) details.push({ field: 'to', message: 'Giờ kết thúc phải sau giờ bắt đầu và trong cùng ngày.' });
     else if (minutesOfDay(to) > LATEST_END_MINUTES) details.push({ field: 'to', message: 'Giờ kết thúc không muộn hơn 21:30.' });
@@ -44,7 +47,7 @@ function checkAvailableQuery(q) {
     equipment.push({ type, qty });
   }
   if (details.length) throw validation(details);
-  return { from, to, capacity, campus: q.campus || undefined, roomType: q.roomType || undefined, equipment, ...pageParams(q) };
+  return { from: from || undefined, to: to || undefined, capacity, q: q.q || undefined, campus: q.campus || undefined, roomType: q.roomType || undefined, equipment, ...pageParams(q) };
 }
 
 module.exports = { EQUIPMENT_TYPES, checkAvailableQuery };

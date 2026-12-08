@@ -19,8 +19,8 @@ function createAvailabilityService(repo) {
     conflictDetails,
 
     /**
-     * Tra cứu phòng trống. Một phòng trống khi trạng thái AVAILABLE, đủ sức chứa, không có buổi học ACTIVE
-     * (BR-10) và không có lượt đặt ACTIVE (BR-01) giao với khung giờ, và có đủ thiết bị tình trạng tốt.
+     * Tra cứu phòng. Trả các phòng trạng thái AVAILABLE thỏa bộ lọc (cơ sở, loại, từ khóa, sức chứa, thiết bị tình trạng tốt).
+     * Khi có khung giờ thì bỏ phòng có buổi học ACTIVE (BR-10) hoặc lượt đặt ACTIVE (BR-01) giao với khung giờ.
      * Nhận: query của GET /rooms/available.
      * Trả: { items, page, pageSize, total }.
      * Lỗi: VALIDATION_ERROR khi tham số sai.
@@ -28,8 +28,8 @@ function createAvailabilityService(repo) {
     async findAvailable(query) {
       const q = checkAvailableQuery(query);
       const [{ items }, busy] = await Promise.all([
-        repo.listRooms({ status: 'AVAILABLE', campus: q.campus, roomType: q.roomType, minCapacity: q.capacity }),
-        repo.busyRoomIds(q.from, q.to),
+        repo.listRooms({ status: 'AVAILABLE', campus: q.campus, roomType: q.roomType, minCapacity: q.capacity, q: q.q }),
+        q.from ? repo.busyRoomIds(q.from, q.to) : new Set(),
       ]);
       const free = items
         .filter((r) => !busy.has(r.id))
