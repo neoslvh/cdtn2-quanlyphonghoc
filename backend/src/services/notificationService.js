@@ -14,6 +14,10 @@ const toNotification = (n) => ({
 const EMAIL_BATCH = 50;
 // Thư lỗi đủ số lần này thì thôi gửi (ví dụ địa chỉ email sai), để không chiếm chỗ của thông báo mới trong mỗi lượt quét.
 const EMAIL_MAX_ATTEMPTS = 8;
+// Khoảng chờ trước lần gửi lại: 1, 2, 4... phút, tối đa 1 giờ, để máy gửi thư sập ngắn hạn không đốt hết số lần thử.
+const EMAIL_RETRY_BASE_MS = 60 * 1000;
+const EMAIL_RETRY_MAX_MS = 60 * 60 * 1000;
+const retryDelayMs = (attempts) => Math.min(EMAIL_RETRY_BASE_MS * 2 ** attempts, EMAIL_RETRY_MAX_MS);
 
 /**
  * Gửi email cho các thông báo chưa gửi (FR-14): tiêu đề là tiêu đề thông báo, nội dung kèm đường dẫn tới phiếu nếu có appUrl.
@@ -27,8 +31,7 @@ async function sendPendingEmails(repo, mailer, { appUrl, clock = () => new Date(
       await mailer.send({ to: n.user.email, subject: n.title, text: `${n.message}${link}` });
     } catch (err) {
       log.error(`Gửi email thông báo ${n.id} lỗi:`, err.message);
-      // Chờ 1, 2, 4... phút rồi mới gửi lại, để máy gửi thư sập ngắn hạn không đốt hết số lần thử.
-      const next = new Date(clock().getTime() + 2 ** n.emailAttempts * 60 * 1000);
+      const next = new Date(clock().getTime() + retryDelayMs(n.emailAttempts));
       // Lỗi ghi số lần thử chỉ ghi nhật ký, không làm dừng các thư còn lại trong lượt quét.
       await repo.markEmailFailed(n.id, next).catch((e) => log.error(`Ghi lần gửi lỗi của thông báo ${n.id} lỗi:`, e.message));
       continue;
@@ -59,4 +62,4 @@ function createNotificationService(repo) {
   };
 }
 
-module.exports = { createNotificationService, toNotification, sendPendingEmails };
+module.exports = { createNotificationService, toNotification, sendPendingEmails, retryDelayMs };
