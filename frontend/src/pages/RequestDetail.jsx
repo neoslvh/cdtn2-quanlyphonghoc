@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Descriptions, Input, Modal, Spin, Tag, message } from 'antd';
-import dayjs from 'dayjs';
 import { api, apiBlob } from '../api';
 import { CompetingAlert, ConflictAlert, StepsView, fmtRange } from '../components';
 import { EQUIPMENT, REQUEST_STATUS } from '../constants';
@@ -9,8 +8,7 @@ import { useAuth } from '../auth';
 import RequestUsage from './RequestUsage';
 
 // Chi tiết một yêu cầu: thông tin, tiến độ duyệt và các thao tác còn được phép theo trạng thái (FR-09, SCRUM-14, SCRUM-15).
-// Nháp được sửa, gửi, hủy. Đang duyệt chỉ hủy được. Đã duyệt hủy được trước giờ bắt đầu khi chưa bàn giao, bắt buộc lý do.
-// Từ chối, hết hạn hoặc đã hủy chỉ xem.
+// Nháp được sửa, gửi, hủy. Đang duyệt chỉ hủy được. Đã duyệt xong, từ chối hoặc đã hủy chỉ xem (FR-09).
 export default function RequestDetail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -22,7 +20,6 @@ export default function RequestDetail() {
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
-  const [reasonError, setReasonError] = useState('');
 
   const load = useCallback(() => {
     api(`/requests/${id}`).then((d) => setR(d.request)).catch((e) => setError(e));
@@ -38,9 +35,7 @@ export default function RequestDetail() {
   }
 
   const owner = user.role === 'REQUESTER';
-  const approved = r.status === 'APPROVED';
-  // Máy chủ kiểm tra lại giờ bắt đầu và bàn giao, nút chỉ ẩn những trường hợp chắc chắn không hủy được.
-  const canCancel = owner && (['DRAFT', 'PENDING'].includes(r.status) || (approved && !r.handover && dayjs().isBefore(r.startAt)));
+  const canCancel = owner && ['DRAFT', 'PENDING'].includes(r.status);
   const [color, label] = REQUEST_STATUS[r.status];
 
   const submit = async () => {
@@ -93,8 +88,6 @@ export default function RequestDetail() {
     }
   };
   const cancel = async () => {
-    // Hủy phiếu đã duyệt bắt buộc có lý do để Phòng Quản trị cơ sở vật chất biết khi nhận thông báo.
-    if (r.status === 'APPROVED' && !reason.trim()) return setReasonError('Nhập lý do hủy yêu cầu đã duyệt');
     setBusy(true);
     try {
       setR((await api(`/requests/${r.id}/cancel`, { method: 'POST', body: { reason: reason.trim() || undefined } })).request);
@@ -102,8 +95,6 @@ export default function RequestDetail() {
       setReason('');
       message.success(`Đã hủy yêu cầu ${r.code}`);
     } catch (err) {
-      const field = (err.details || []).find((d) => d.field === 'reason');
-      if (field) return setReasonError(field.message);
       setCancelling(false);
       setError(err);
       load();
@@ -153,22 +144,9 @@ export default function RequestDetail() {
           {owner && r.status === 'DRAFT' && <Button type="primary" loading={busy} onClick={submit}>Gửi đề xuất</Button>}
         </div>
       </div>
-      <Modal title={`Hủy yêu cầu ${r.code}`} open={cancelling} onCancel={() => { setCancelling(false); setReasonError(''); }} onOk={cancel} okText="Hủy yêu cầu" okButtonProps={{ danger: true }} cancelText="Quay lại" confirmLoading={busy} destroyOnHidden>
-        <p>
-          {approved
-            ? 'Yêu cầu đã duyệt sẽ chuyển sang Đã hủy, phòng được trả lại lịch trống và Phòng Quản trị cơ sở vật chất nhận thông báo. Không khôi phục được.'
-            : 'Yêu cầu sẽ chuyển sang Đã hủy và không khôi phục được.'}
-        </p>
-        <Input.TextArea
-          rows={3}
-          maxLength={500}
-          value={reason}
-          status={reasonError ? 'error' : undefined}
-          onChange={(e) => { setReason(e.target.value); setReasonError(''); }}
-          placeholder={approved ? 'Lý do hủy (bắt buộc)' : 'Lý do hủy (không bắt buộc)'}
-          aria-label="Lý do hủy"
-        />
-        {reasonError && <div role="alert" style={{ color: 'var(--ant-color-error, #ff4d4f)', marginTop: 6 }}>{reasonError}</div>}
+      <Modal title={`Hủy yêu cầu ${r.code}`} open={cancelling} onCancel={() => setCancelling(false)} onOk={cancel} okText="Hủy yêu cầu" okButtonProps={{ danger: true }} cancelText="Quay lại" confirmLoading={busy} destroyOnHidden>
+        <p>Yêu cầu sẽ chuyển sang Đã hủy và không khôi phục được.</p>
+        <Input.TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do hủy (không bắt buộc)" aria-label="Lý do hủy" />
       </Modal>
     </>
   );

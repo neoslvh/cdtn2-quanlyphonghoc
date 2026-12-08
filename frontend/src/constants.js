@@ -8,7 +8,6 @@ export const REQUEST_STATUS = {
   APPROVED: ['green', 'Đã duyệt'],
   REJECTED: ['red', 'Từ chối'],
   CANCELLED: ['default', 'Đã hủy'],
-  EXPIRED: ['default', 'Hết hạn'],
 };
 export const SESSION_STATUS = {
   ACTIVE: ['green', 'Đang hiệu lực'],
@@ -26,7 +25,8 @@ export const AUDIT_ACTION = {
   REQUEST_APPROVED: 'Duyệt xong yêu cầu',
   REQUEST_REJECTED: 'Từ chối yêu cầu',
   REQUEST_CANCELLED_BY_SCHEDULE: 'Hủy yêu cầu do trùng lịch học chính khóa',
-  REQUEST_EXPIRED: 'Yêu cầu hết hạn do chưa duyệt kịp',
+  REQUEST_EXPIRED: 'Yêu cầu hết hạn do chưa duyệt kịp (dữ liệu cũ)',
+  REQUEST_AUTO_CANCELLED: 'Hệ thống tự hủy yêu cầu quá giờ chưa duyệt xong',
   REQUEST_CHECKED_IN: 'Check-in tại phòng',
   INCIDENT_REPORTED: 'Báo hỏng thiết bị',
   REQUEST_HANDED_OVER: 'Bàn giao phòng',
