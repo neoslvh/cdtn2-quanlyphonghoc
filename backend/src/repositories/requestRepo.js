@@ -63,11 +63,19 @@ function createRequestRepo(prisma) {
       return ok ? find(id) : null;
     },
 
-    /** Danh sách phiếu mới nhất trước. requesterId bỏ trống thì lấy của mọi người. Trả { items, total }. */
-    listRequests: async ({ requesterId, status, page, pageSize }) => {
-      const where = { ...(requesterId ? { requesterId } : {}), ...(status ? { status } : {}) };
+    /**
+     * Danh sách phiếu mới nhất trước. requesterId bỏ trống thì lấy của mọi người. Có upcomingAt thì chỉ phiếu kết thúc
+     * sau thời điểm đó và chưa trả phòng, xếp theo giờ bắt đầu. Trả { items, total }.
+     */
+    listRequests: async ({ requesterId, status, upcomingAt, page, pageSize }) => {
+      const where = {
+        ...(requesterId ? { requesterId } : {}),
+        ...(status ? { status } : {}),
+        ...(upcomingAt ? { endAt: { gt: upcomingAt }, OR: [{ handover: { is: null } }, { handover: { is: { returnedAt: null } } }] } : {}),
+      };
+      const orderBy = upcomingAt ? { startAt: 'asc' } : { createdAt: 'desc' };
       const [rows, total] = await Promise.all([
-        prisma.usageRequest.findMany({ where, include, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+        prisma.usageRequest.findMany({ where, include, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
         prisma.usageRequest.count({ where }),
       ]);
       return { items: rows.map(flatRequest), total };

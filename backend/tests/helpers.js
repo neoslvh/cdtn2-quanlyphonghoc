@@ -244,8 +244,10 @@ function fakeDb() {
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
-    listRequests: async ({ requesterId, status, page, pageSize }) => {
-      const all = requests.filter((r) => (!requesterId || r.requesterId === requesterId) && (!status || r.status === status)).sort((a, b) => b.requestNo - a.requestNo);
+    listRequests: async ({ requesterId, status, upcomingAt, page, pageSize }) => {
+      const upcoming = (r) => !upcomingAt || (r.endAt > upcomingAt && !r.handover?.returnedAt);
+      const all = requests.filter((r) => (!requesterId || r.requesterId === requesterId) && (!status || r.status === status) && upcoming(r))
+        .sort(upcomingAt ? (a, b) => a.startAt - b.startAt : (a, b) => b.requestNo - a.requestNo);
       return { items: all.slice((page - 1) * pageSize, page * pageSize), total: all.length };
     },
     addAttachment: async (rid, data) => {

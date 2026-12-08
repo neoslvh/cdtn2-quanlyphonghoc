@@ -54,6 +54,7 @@ GET /incidents, quyền FACILITY_STAFF và ADMIN, nhận `status` (`OPEN`, `IN_P
 | Phương thức | Đường dẫn | Quyền | Mô tả |
 |---|---|---|---|
 | GET | /requests?status=APPROVED | REQUESTER, FACILITY_STAFF, ADMIN | Nhân viên cơ sở vật chất và quản trị viên thấy mọi phiếu; người đăng ký chỉ thấy phiếu của mình |
+| GET | /requests?status=APPROVED&upcoming=1 | REQUESTER, FACILITY_STAFF, ADMIN | Chỉ phiếu chưa hết giờ (`end_at` sau thời điểm gọi) và chưa nhận trả, xếp theo giờ bắt đầu sớm nhất trước. Trang chủ của người đăng ký dùng cho mục Phòng sắp dùng |
 | POST | /requests/{id}/handover | FACILITY_STAFF, ADMIN | Nhận `{ conditionNote }` (tùy chọn, tối đa 1.000 ký tự), trả `{ request }` |
 | POST | /requests/{id}/return | FACILITY_STAFF, ADMIN | Nhận `{ conditionNote }` là tình trạng sau sử dụng, trả `{ request }` |
 
