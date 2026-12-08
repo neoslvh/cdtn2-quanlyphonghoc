@@ -17,6 +17,7 @@ Chủ ý không kiểm, kèm lý do:
 - Thiết bị đi kèm phiếu và cập nhật theo thời gian thực: thuộc Sprint 3 và 4.
 - Hiệu năng dưới tải (NFR-03): chưa đo, chỉ có chỉ mục GiST cho truy vấn trùng lịch.
 - Đăng nhập một lần bằng tài khoản trường: chưa tích hợp được.
+- Hai quản trị viên cùng lúc ngừng hai đơn vị cơ sở vật chất cuối cùng: chưa có ca kiểm thử đồng thời riêng. Ca này phải tạo hoặc ngừng đơn vị cơ sở vật chất trên cơ sở dữ liệu dùng chung, trong khi các bộ kiểm thử tích hợp khác chạy song song gửi phiếu tới đơn vị đó. Quy tắc dùng chung khóa giao dịch với kiểm tra tên đơn vị trùng, và ca tạo trùng tên đồng thời có kiểm thử trên PostgreSQL. Kiểm tra "còn ít nhất một đơn vị cơ sở vật chất" khi chạy tuần tự có kiểm thử API.
 
 ## 2. Các tầng kiểm thử và cách chạy
 
