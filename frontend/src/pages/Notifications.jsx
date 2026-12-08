@@ -71,7 +71,7 @@ export default function Notifications() {
               {data.items.map((n) => (
                 <li key={n.id} className={n.read ? 'notice' : 'notice notice-unread'}>
                   <div className="notice-head">
-                    <b>{n.title}</b>
+                    <span className="notice-title">{n.title}</span>
                     {!n.read && <Tag color="red">Mới</Tag>}
                     <small>{dayjs(n.createdAt).format('HH:mm DD/MM/YYYY')}</small>
                   </div>
