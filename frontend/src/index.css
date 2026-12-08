@@ -141,3 +141,5 @@ body { margin: 0; font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; colo
   .slot-picker { grid-template-columns: 1fr 1fr; }
   .slot-picker .slot-date { grid-column: 1 / -1; }
 }
+/* Thẻ trong bảng mô tả (mã tài sản dài không có dấu cách) được xuống dòng trong ô, không đẩy bảng tràn khỏi khung trên điện thoại. */
+.ant-descriptions-item-content .ant-tag { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
