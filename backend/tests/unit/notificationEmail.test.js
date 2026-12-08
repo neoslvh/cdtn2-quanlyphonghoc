@@ -1,6 +1,6 @@
 // FR-14: gửi email cho thông báo khi có cấu hình SMTP. Dùng bộ gửi giả nên không gửi thư thật.
 const { createMailer } = require('../../src/mailer');
-const { sendPendingEmails } = require('../../src/services/notificationService');
+const { sendPendingEmails, retryDelayMs } = require('../../src/services/notificationService');
 const { fakeDb, login } = require('../helpers');
 
 const notify = (db, userId, over = {}) => {
@@ -102,5 +102,9 @@ describe('FR-14 gửi email thông báo', () => {
     expect(await sendPendingEmails(db, mailer, { log })).toBe(1);
     expect(second.emailedAt).not.toBeNull();
     expect(log.error).toHaveBeenCalledTimes(2);
+  });
+
+  test('khoảng chờ gửi lại gấp đôi sau mỗi lần lỗi nhưng không quá 1 giờ', () => {
+    expect([0, 1, 2, 5, 6, 7, 20].map(retryDelayMs)).toEqual([1, 2, 4, 32, 60, 60, 60].map((m) => m * 60 * 1000));
   });
 });
