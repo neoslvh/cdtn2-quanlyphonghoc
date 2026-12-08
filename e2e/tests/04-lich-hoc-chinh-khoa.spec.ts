@@ -108,13 +108,15 @@ test.describe.serial('E2E-06 nhập thời khóa biểu (PB-23)', () => {
 
   test('gửi yêu cầu vào phòng và giờ đang có lớp bị từ chối, thông báo nêu rõ lớp học gây trùng', async ({ page, request }) => {
     await loginAs(page, request, ACCOUNTS.requester.email, '/requests/new');
-    await pickRange(page, stamp(monday, 14), stamp(monday, 16));
     await page.getByRole('spinbutton').first().fill('30');
     await page.getByPlaceholder(/Sinh hoạt chuyên đề/).fill('Trùng lớp học');
+    // Chọn phòng trước khi chọn giờ (danh sách là mọi phòng dùng được), rồi chọn đúng giờ có lớp: phiếu đánh dấu phòng
+    // không còn phù hợp và máy chủ vẫn chặn khi gửi.
     await page.locator('.ant-select').filter({ hasText: 'Chọn phòng' }).click();
-    // Danh sách phòng dài nên gõ mã để lọc rồi mới chọn.
     await page.keyboard.type('C.03.02');
-    await page.locator('.ant-select-item-option').filter({ hasText: 'C.03.02' }).click();
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'C.03.02' }).click();
+    await pickRange(page, stamp(monday, 14), stamp(monday, 16));
+    await expect(page.locator('.ant-select').filter({ hasText: 'C.03.02' })).toContainText('không còn phù hợp');
     await page.getByRole('button', { name: 'Gửi đề xuất' }).click();
     await expect(page.getByText('Phòng C.03.02 đã có lớp học trong khung giờ này.')).toBeVisible();
     await expect(page.getByText(new RegExp(`Lớp E2E${tag} \\(${klass}\\) trong thời khóa biểu`))).toBeVisible();
