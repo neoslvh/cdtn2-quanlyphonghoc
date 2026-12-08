@@ -107,4 +107,19 @@ describe('Quản lý đơn vị', () => {
     await request(app).patch(`/api/organizations/${TT}`).set(admin.auth).send({ active: false }).expect(200);
     await request(app).get('/api/class-schedule/imports').set(tt.auth).expect(403);
   });
+
+  test('sửa đơn vị đọc lại dữ liệu sau khi giữ khóa: thay đổi của quản trị viên khác vừa lưu không bị ghi đè, nhật ký đúng giá trị trước', async () => {
+    const { db, app, admin } = setup();
+    const id = (await request(app).post('/api/organizations').set(admin.auth).send(unit())).body.organization.id;
+    // Giả lập quản trị viên khác đổi tên đúng lúc yêu cầu này đang chờ khóa.
+    const tx = db.organizationTx;
+    db.organizationTx = async function (fn) {
+      await db.updateOrganization(id, { name: 'Khoa Luật Quốc tế' }, () => ({ action: 'ORGANIZATION_UPDATED', entityType: 'organization', entityId: id }));
+      db.organizationTx = tx;
+      return tx.call(this, fn);
+    };
+    const res = await request(app).patch(`/api/organizations/${id}`).set(admin.auth).send({ managesSchedule: true });
+    expect(res.body.organization).toMatchObject({ name: 'Khoa Luật Quốc tế', managesSchedule: true });
+    expect(db.audit.filter((a) => a.entityId === id).pop().before).toMatchObject({ name: 'Khoa Luật Quốc tế', managesSchedule: false });
+  });
 });
