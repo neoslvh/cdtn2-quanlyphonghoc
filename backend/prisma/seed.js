@@ -40,7 +40,7 @@ const organizations = [
   { name: 'Khoa Kinh tế - Tài chính', type: 'REQUESTER_UNIT' },
   { name: 'Khoa Ngoại ngữ', type: 'REQUESTER_UNIT' },
   { name: 'Phòng Công tác sinh viên', type: 'REQUESTER_UNIT' },
-  { name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT' },
+  { name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT', managesSchedule: true },
   { name: 'Ban Giám hiệu', type: 'APPROVAL_UNIT' },
   { name: 'Trung tâm Hỗ trợ Sinh viên', type: 'APPROVAL_UNIT' },
   { name: 'Phòng Quản trị cơ sở vật chất', type: 'FACILITY_UNIT' },
