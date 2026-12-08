@@ -16,6 +16,10 @@ Tài liệu này bổ sung cho SRS (FR-01, FR-02, US-17) và ERD v4.1, ghi lại
 | GET | /users | ADMIN | Danh sách tài khoản, lọc theo `status`. |
 | POST | /users | ADMIN | Cấp tài khoản, trả `user` và `temporaryPassword` (chỉ hiện một lần). |
 | PATCH | /users/:id | ADMIN | Đổi `status`, `role`, `fullName`, hoặc đặt `resetPassword: true` để sinh mật khẩu tạm mới. |
+| GET | /admin/organizations | ADMIN | Mọi đơn vị kể cả ngừng hoạt động, mỗi đơn vị có `name`, `type`, `managesSchedule`, `active`, `inUse`. |
+| POST | /organizations | ADMIN | Thêm đơn vị, gửi `name`, `type` (`REQUESTER_UNIT`, `APPROVAL_UNIT`, `FACILITY_UNIT`), `managesSchedule`, `active`. |
+| PATCH | /organizations/:id | ADMIN | Sửa đơn vị, trường không gửi giữ giá trị cũ. Gửi `active: false` để ngừng hoạt động. |
+| DELETE | /organizations/:id | ADMIN | Xóa đơn vị chưa dùng, trả 204. |
 
 ## 2. Quy tắc nghiệp vụ
 
@@ -37,3 +41,7 @@ Bảng `user` có thêm hai cột.
 |---|---|---|
 | must_change_password | boolean, mặc định false | Bắt đổi mật khẩu ở lần đăng nhập kế tiếp. |
 | password_changed_at | timestamptz, cho phép null | Mốc đổi mật khẩu gần nhất, dùng để thu hồi token cũ. |
+
+Tên đơn vị không trùng nhau (không phân biệt hoa thường). Đơn vị đã có người dùng, phiếu, bước duyệt hoặc quy tắc duyệt (`inUse`) không xóa được (409, `ORGANIZATION_IN_USE`) và không đổi được loại, chỉ ngừng hoạt động để giữ lịch sử phiếu. Không ngừng được đơn vị cơ sở vật chất cuối cùng đang hoạt động, vì đây là bước duyệt cuối của mọi phiếu, cũng như đơn vị đang nhận một quy tắc duyệt đang bật. Đơn vị ngừng hoạt động không còn trong `GET /organizations`. Mỗi thay đổi ghi nhật ký với `entityType = organization`.
+
+Quyền nhập và quản lý lịch học chính khóa (BR-12) dành cho ADMIN và APPROVER thuộc đơn vị bật `managesSchedule`. Migration `20261209020000_don_vi_quan_ly_lich` và seed bật cờ này cho Phòng Đào tạo, nên đổi tên đơn vị không làm mất quyền.
