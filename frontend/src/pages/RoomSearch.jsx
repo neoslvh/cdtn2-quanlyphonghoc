@@ -94,8 +94,13 @@ export default function RoomSearch() {
   }, [search]);
 
   const onValuesChange = (_, all) => {
-    // Kiểm tra khung giờ ở giao diện trước, sai thì báo dưới ô và chưa gọi máy chủ.
-    form.validateFields(['range']).then(() => later(all), () => clearTimeout(timer.current));
+    // Kiểm tra khung giờ ở giao diện trước, sai thì báo dưới ô, chưa gọi máy chủ và bỏ kết quả cũ (cả lượt đang chờ)
+    // để bảng không hiện phòng của bộ lọc trước.
+    form.validateFields(['range']).then(() => later(all), () => {
+      clearTimeout(timer.current);
+      seq.current += 1;
+      setState({ loading: false, error: null, data: null, query: null });
+    });
   };
   const pickNearest = () => {
     form.setFieldValue('range', nearestSlot());
@@ -129,7 +134,7 @@ export default function RoomSearch() {
           <h2>Bộ lọc</h2>
           <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => search(v)} onValuesChange={onValuesChange} initialValues={{ equipment: {} }}>
             <div className="form-row">
-              <Form.Item label="Khung giờ sử dụng" name="range" rules={[rangeRule]} className="grow2" extra={<Button type="link" size="small" style={{ padding: 0 }} onClick={pickNearest}>Khung giờ gần nhất hôm nay</Button>}>
+              <Form.Item label="Khung giờ sử dụng" name="range" rules={[rangeRule]} className="grow2" extra={<Button type="link" size="small" style={{ padding: 0 }} onClick={pickNearest}>Khung giờ gần nhất</Button>}>
                 <DatePicker.RangePicker showTime={{ format: 'HH:mm', minuteStep: 15 }} format="DD/MM/YYYY HH:mm" size="large" style={{ width: '100%' }} disabledDate={(d) => d.isBefore(dayjs(), 'day')} />
               </Form.Item>
               <Form.Item label="Số người tham dự" name="capacity">
