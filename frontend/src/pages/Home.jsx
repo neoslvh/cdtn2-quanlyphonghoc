@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { Button, Tag } from 'antd';
+import dayjs from 'dayjs';
 import { api } from '../api';
+import { fmtRange } from '../components';
 import { useAuth } from '../auth';
 import { canManageRooms, canManageSchedule } from '../constants';
 import { ROLE_LABEL } from './Shell';
@@ -36,6 +39,43 @@ function useStats(role) {
   return values;
 }
 
+// Phiếu đã duyệt chưa trả phòng và chưa hết giờ, gần nhất trước. Mỗi phiếu nêu bước kế tiếp và có nút check-in khi đã
+// bàn giao, để người đăng ký không phải mở thông báo hay tìm phiếu trong danh sách.
+// ponytail: lọc trên 100 phiếu đã duyệt mới tạo nhất; thêm tham số from cho GET /requests nếu một người có nhiều hơn.
+function Upcoming() {
+  const navigate = useNavigate();
+  const [items, setItems] = useState(null);
+  useEffect(() => {
+    let ignore = false;
+    api('/requests?status=APPROVED&pageSize=100')
+      .then((d) => {
+        const now = dayjs();
+        const list = d.items.filter((r) => !r.handover?.returnedAt && dayjs(r.endAt).isAfter(now)).sort((a, b) => dayjs(a.startAt) - dayjs(b.startAt));
+        if (!ignore) setItems(list.slice(0, 5));
+      })
+      .catch(() => { if (!ignore) setItems([]); });
+    return () => { ignore = true; };
+  }, []);
+  if (!items?.length) return null;
+  return (
+    <section className="panel" aria-label="Phòng sắp dùng">
+      <h2>Phòng sắp dùng</h2>
+      <div className="upcoming-list">
+        {items.map((r) => (
+          <div className="upcoming-card" key={r.id}>
+            <div>
+              <Link to={`/requests/${r.id}`}><strong>{r.code}</strong></Link> <Tag color="green">Đã duyệt</Tag>
+              <div>Phòng {r.room.code} · {fmtRange(r.startAt, r.endAt)}</div>
+              <div className="note">{r.checkin ? 'Đã check-in' : r.handover ? 'Đã bàn giao, check-in bằng mã QR tại phòng' : 'Chờ bàn giao phòng'}</div>
+            </div>
+            {r.handover && !r.checkin && <Button type="primary" size="large" onClick={() => navigate(`/requests/${r.id}#checkin`)}>Check-in</Button>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // Trang Tổng quan: số liệu nhanh theo vai trò và lối tắt tới các chức năng.
 export default function Home() {
   const { user } = useAuth();
@@ -60,6 +100,7 @@ export default function Home() {
             ))}
           </div>
         )}
+        {user.role === 'REQUESTER' && <Upcoming />}
         <div className="tile-grid">
           {tiles.map(([title, text, to]) => (
             <Link className="tile tile-link" key={title} to={to}>

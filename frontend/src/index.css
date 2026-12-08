@@ -129,3 +129,6 @@ body { margin: 0; font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; colo
   .app-top-row { align-items: flex-start; }
   .app-band, .app-content { padding-left: 16px; padding-right: 16px; }
 }
+.upcoming-list { display: grid; gap: 10px; }
+.upcoming-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border: 1px solid var(--vlu-line); border-radius: 10px; background: #fff; }
+.upcoming-card .note { margin: 4px 0 0; }
