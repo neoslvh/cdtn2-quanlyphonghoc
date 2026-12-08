@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
 
 /**
- * Khung giờ gần nhất trong ngày: từ mốc 15 phút kế tiếp, dài 2 giờ, không quá 21:30. Trước 07:00 thì lấy 07:00 đến 09:00;
+ * Khung giờ gần nhất: từ mốc 15 phút kế tiếp, dài 2 giờ, không quá 21:30. Trước 07:00 thì lấy 07:00 đến 09:00;
  * còn dưới 30 phút trước 21:30 thì lấy 07:00 đến 09:00 ngày mai.
  */
 export function nearestSlot(now = dayjs()) {

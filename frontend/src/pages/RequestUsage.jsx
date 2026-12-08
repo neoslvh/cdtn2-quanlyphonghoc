@@ -196,7 +196,7 @@ export default function RequestUsage({ r, owner, onChange }) {
           {!h && <Alert type="info" showIcon style={{ margin: '12px 0' }} title="Phòng chưa được bàn giao" description="Nhân viên cơ sở vật chất bàn giao phòng xong thì mới check-in được bằng mã QR dán tại phòng." />}
           {canCheckin && (
             <div className="form-row" style={{ marginTop: 12 }}>
-              <Input size="large" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Mã QR dán tại phòng" aria-label="Mã QR phòng" onPressEnter={() => checkin(token)} />
+              <Input id="checkin-qr" size="large" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Mã QR dán tại phòng" aria-label="Mã QR phòng" onPressEnter={() => checkin(token)} />
               <Button size="large" style={{ flex: '0 0 auto' }} onClick={() => setScanning(true)}>Quét QR</Button>
               <Button size="large" type="primary" style={{ flex: '0 0 auto' }} loading={busy} onClick={() => checkin(token)}>Xác nhận check-in</Button>
             </div>

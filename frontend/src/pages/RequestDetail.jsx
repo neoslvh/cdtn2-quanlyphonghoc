@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Descriptions, Input, Modal, Spin, Tag, message } from 'antd';
 import { api, apiBlob } from '../api';
 import { CompetingAlert, ConflictAlert, StepsView, fmtRange } from '../components';
@@ -7,12 +7,30 @@ import { EQUIPMENT, REQUEST_STATUS, canApprove } from '../constants';
 import { useAuth } from '../auth';
 import RequestUsage from './RequestUsage';
 
+// Cuộn tới ô nhập mã QR trong khối Sử dụng phòng và đặt con trỏ vào đó.
+const focusCheckin = () => {
+  const el = document.getElementById('checkin-qr');
+  el?.scrollIntoView({ block: 'center' });
+  el?.focus();
+};
+
+// Phiếu đã duyệt xong: nêu bước kế tiếp ở đầu trang cho người đăng ký, có nút check-in khi phòng đã bàn giao.
+function ApprovedBanner({ r }) {
+  const h = r.handover;
+  const [text, action] = h?.returnedAt ? ['Đã trả phòng, phiếu đã hoàn tất.']
+    : r.checkin ? ['Bạn đã check-in, đang sử dụng phòng. Thiết bị có sự cố thì báo hỏng ở khối Sử dụng phòng.']
+    : h ? ['Phòng đã bàn giao. Check-in bằng mã QR dán tại phòng trong khung giờ đã duyệt.', <Button key="c" type="primary" onClick={focusCheckin}>Check-in</Button>]
+    : ['Chờ nhân viên cơ sở vật chất bàn giao phòng, sau đó check-in bằng mã QR dán tại phòng.'];
+  return <Alert type="success" showIcon style={{ marginBottom: 16 }} className="no-print" title="Phiếu đã được duyệt" description={text} action={action} />;
+}
+
 // Chi tiết một yêu cầu: thông tin, tiến độ duyệt và các thao tác còn được phép theo trạng thái (FR-09, SCRUM-14, SCRUM-15).
 // Nháp được sửa, gửi, hủy. Đang duyệt chỉ hủy được. Đã duyệt xong, từ chối hoặc đã hủy chỉ xem (FR-09).
 export default function RequestDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const { hash } = useLocation();
   // Người duyệt vào chi tiết từ trang duyệt yêu cầu nên quay về đó.
   const back = canApprove(user) ? '/approvals' : '/requests';
   const [r, setR] = useState(null);
@@ -25,6 +43,9 @@ export default function RequestDetail() {
     api(`/requests/${id}`).then((d) => setR(d.request)).catch((e) => setError(e));
   }, [id]);
   useEffect(load, [load]);
+  // Mở từ nút Check-in ở Trang chủ (#checkin): đưa thẳng tới ô nhập mã QR khi phiếu đã tải.
+  const loaded = Boolean(r);
+  useEffect(() => { if (loaded && hash === '#checkin') focusCheckin(); }, [loaded, hash]);
 
   if (!r) {
     return (
@@ -113,6 +134,7 @@ export default function RequestDetail() {
       <div className="app-content">
         {error && (error.code === 'ROOM_CONFLICT' ? <ConflictAlert error={error} /> : <Alert type="error" showIcon title={error.message} style={{ marginBottom: 16 }} />)}
         {r.cancelReason && <Alert type="warning" showIcon title={`Lý do hủy: ${r.cancelReason}`} style={{ marginBottom: 16 }} />}
+        {owner && r.status === 'APPROVED' && <ApprovedBanner r={r} />}
         <CompetingAlert items={r.competing} forApprover={canApprove(user)} />
         <div className="panel">
           <h2>Thông tin yêu cầu</h2>

@@ -53,7 +53,17 @@ export default function RequestForm() {
     const timer = setTimeout(() => {
       api(`/rooms/available?${q}`)
         .then((d) => { if (live) { setFreeRooms(d.items); setRoomsError(null); } })
-        .catch((e) => { if (live) { setFreeRooms([]); setRoomsError(e.details?.[0]?.message || e.message); } })
+        .catch((e) => {
+          if (!live) return;
+          // Điều kiện sai (400) thì không có phòng nào hợp lệ. Lỗi mạng, lỗi máy chủ thì giữ danh sách cũ và báo rõ.
+          if (e.status === 400) {
+            setFreeRooms([]);
+            setRoomsError(e.details?.[0]?.message || e.message);
+          } else {
+            setRoomsError('Không tải được danh sách phòng trống, danh sách đang hiện có thể chưa cập nhật.');
+            message.error(e.message);
+          }
+        })
         .finally(() => live && setRoomsLoading(false));
     }, 300);
     return () => { live = false; clearTimeout(timer); };

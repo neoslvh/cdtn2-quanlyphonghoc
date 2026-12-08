@@ -35,7 +35,7 @@ test.describe('E2E-03 tra cứu phòng trống (PB-06)', () => {
 
   test('khung giờ gần nhất hôm nay điền sẵn giờ và chỉ còn phòng trống; giờ sai báo dưới ô nhập', async ({ page, request }) => {
     await loginAs(page, request, ACCOUNTS.requester.email, '/rooms/search');
-    await page.getByRole('button', { name: 'Khung giờ gần nhất hôm nay' }).click();
+    await page.getByRole('button', { name: 'Khung giờ gần nhất' }).click();
     await expect(page.locator('.ant-picker-range input').first()).not.toHaveValue('');
     await expect(page.getByRole('heading', { name: /Phòng còn trống \(\d+\)/ })).toBeVisible();
     const d = workdaysAhead(30);
