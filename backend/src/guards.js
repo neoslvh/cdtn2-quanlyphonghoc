@@ -35,9 +35,9 @@ function createGuards({ db, jwtSecret }) {
     requireAuth: auth(false),
     requireAuthAny: auth(true),
     requireRole: (...roles) => (req, res, next) => (roles.includes(req.user.role) ? next() : next(forbidden())),
-    // Quyền nhập và quản lý lịch học chính khóa: ADMIN, hoặc APPROVER thuộc đơn vị bật cờ quản lý lịch học, mặc định là Phòng Đào tạo (BR-12).
+    // Quyền nhập và quản lý lịch học chính khóa: ADMIN, hoặc APPROVER thuộc đơn vị đang hoạt động và bật cờ quản lý lịch học, mặc định là Phòng Đào tạo (BR-12).
     requireScheduleManager: (req, res, next) =>
-      req.user.role === 'ADMIN' || (req.user.role === 'APPROVER' && req.user.organization?.managesSchedule) ? next() : next(forbidden()),
+      req.user.role === 'ADMIN' || (req.user.role === 'APPROVER' && req.user.organization?.active && req.user.organization.managesSchedule) ? next() : next(forbidden()),
   };
 }
 

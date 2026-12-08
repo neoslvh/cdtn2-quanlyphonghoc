@@ -97,4 +97,14 @@ describe('Quản lý đơn vị', () => {
     const me = await request(app).get('/api/auth/me').set(tt.auth);
     expect(me.body.user.organization.managesSchedule).toBe(true);
   });
+
+  test('đơn vị ngừng hoạt động thì người duyệt của đơn vị mất quyền lịch học dù cờ còn bật', async () => {
+    const { db, app, admin } = setup();
+    const tt = login(db, 'APPROVER', TT);
+    await request(app).patch(`/api/organizations/${TT}`).set(admin.auth).send({ managesSchedule: true }).expect(200);
+    await request(app).get('/api/class-schedule/imports').set(tt.auth).expect(200);
+    db.rules.forEach((r) => { if (r.targetOrgId === TT) r.active = false; });
+    await request(app).patch(`/api/organizations/${TT}`).set(admin.auth).send({ active: false }).expect(200);
+    await request(app).get('/api/class-schedule/imports').set(tt.auth).expect(403);
+  });
 });

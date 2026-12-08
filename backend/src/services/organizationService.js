@@ -22,8 +22,8 @@ function check(b) {
 function createOrganizationService({ repo }) {
   const notFound = () => new ApiError(404, 'NOT_FOUND', 'Không tìm thấy đơn vị.');
   const find = async (id) => (isUuid(id) && (await repo.findOrganizationWithUsage(id))) || Promise.reject(notFound());
-  async function uniqueName(name, id) {
-    const same = await repo.findOrganizationByNameCI(name);
+  async function uniqueName(r, name, id) {
+    const same = await r.findOrganizationByNameCI(name);
     if (same && same.id !== id) throw validation([{ field: 'name', message: 'Tên đơn vị đã tồn tại.' }]);
   }
 
@@ -35,9 +35,10 @@ function createOrganizationService({ repo }) {
     /** Thêm đơn vị. Lỗi: VALIDATION_ERROR khi dữ liệu sai hoặc tên trùng. */
     async create(user, body) {
       const data = check(body || {});
-      await uniqueName(data.name);
-      const o = await repo.createOrganization(data, (x) => ({ userId: user.id, action: 'ORGANIZATION_CREATED', entityType: 'organization', entityId: x.id, after: snapshot(x) }));
-      return toOrg(o);
+      return repo.organizationTx(async (r) => {
+        await uniqueName(r, data.name);
+        return toOrg(await r.createOrganization(data, (x) => ({ userId: user.id, action: 'ORGANIZATION_CREATED', entityType: 'organization', entityId: x.id, after: snapshot(x) })));
+      });
     },
 
     /**
@@ -47,25 +48,26 @@ function createOrganizationService({ repo }) {
     async update(user, id, body) {
       const current = await find(id);
       const data = check({ ...snapshot(current), ...(body || {}) });
-      if (data.name !== current.name) await uniqueName(data.name, current.id);
       if (data.type !== current.type && current.inUse) throw validation([{ field: 'type', message: 'Đơn vị đã có người dùng hoặc phiếu nên không đổi được loại.' }]);
-      if (current.active && (!data.active || data.type !== current.type)) {
-        if (current.type === 'FACILITY_UNIT' && (await repo.countActiveOrganizations('FACILITY_UNIT')) <= 1) {
-          throw validation([{ field: 'active', message: 'Cần ít nhất một đơn vị cơ sở vật chất đang hoạt động để duyệt bước cuối.' }]);
+      return repo.organizationTx(async (r) => {
+        if (data.name !== current.name) await uniqueName(r, data.name, current.id);
+        if (current.active && (!data.active || data.type !== current.type)) {
+          if (current.type === 'FACILITY_UNIT' && (await r.countActiveOrganizations('FACILITY_UNIT')) <= 1) {
+            throw validation([{ field: 'active', message: 'Cần ít nhất một đơn vị cơ sở vật chất đang hoạt động để duyệt bước cuối.' }]);
+          }
+          if (!data.active && (await r.countActiveRulesTargeting(current.id)) > 0) {
+            throw validation([{ field: 'active', message: 'Đơn vị đang nhận quy tắc duyệt đang bật. Tắt hoặc đổi quy tắc duyệt trước.' }]);
+          }
         }
-        if (!data.active && (await repo.countActiveRulesTargeting(current.id)) > 0) {
-          throw validation([{ field: 'active', message: 'Đơn vị đang nhận quy tắc duyệt đang bật. Tắt hoặc đổi quy tắc duyệt trước.' }]);
-        }
-      }
-      const o = await repo.updateOrganization(current.id, data, (x) => ({ userId: user.id, action: 'ORGANIZATION_UPDATED', entityType: 'organization', entityId: x.id, before: snapshot(current), after: snapshot(x) }));
-      return toOrg(o);
+        return toOrg(await r.updateOrganization(current.id, data, (x) => ({ userId: user.id, action: 'ORGANIZATION_UPDATED', entityType: 'organization', entityId: x.id, before: snapshot(current), after: snapshot(x) })));
+      });
     },
 
     /** Xóa đơn vị chưa dùng. Lỗi: NOT_FOUND, ORGANIZATION_IN_USE (409). */
     async remove(user, id) {
       const current = await find(id);
       if (current.inUse) throw new ApiError(409, 'ORGANIZATION_IN_USE', 'Đơn vị đã có người dùng hoặc phiếu nên không xóa được. Hãy chuyển sang ngừng hoạt động.');
-      await repo.deleteOrganization(current.id, (x) => ({ userId: user.id, action: 'ORGANIZATION_DELETED', entityType: 'organization', entityId: x.id, before: snapshot(x) }));
+      await repo.organizationTx((r) => r.deleteOrganization(current.id, (x) => ({ userId: user.id, action: 'ORGANIZATION_DELETED', entityType: 'organization', entityId: x.id, before: snapshot(x) })));
     },
   };
 }
