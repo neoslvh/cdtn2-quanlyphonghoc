@@ -21,7 +21,7 @@ export function navItems(user) {
   if (canManageRooms(user)) items.push(['/rooms', 'Quản lý phòng', true], ['/equipment', 'Thiết bị']);
   if (canViewFacility(user)) items.push(['/facility', 'Bàn giao và báo hỏng']);
   if (canManageSchedule(user)) items.push(['/class-schedule', 'Lịch học chính khóa']);
-  if (user.role === 'ADMIN') items.push(['/admin/users', 'Tài khoản'], ['/admin/audit', 'Nhật ký'], ['/admin/reports', 'Báo cáo'], ['/admin/approval-rules', 'Quy tắc duyệt']);
+  if (user.role === 'ADMIN') items.push(['/admin/users', 'Tài khoản'], ['/admin/audit', 'Nhật ký'], ['/admin/reports', 'Báo cáo'], ['/admin/approval-rules', 'Quy tắc duyệt'], ['/admin/organizations', 'Đơn vị']);
   return items;
 }
 
