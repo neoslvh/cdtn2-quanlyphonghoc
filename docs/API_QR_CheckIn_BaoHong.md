@@ -104,7 +104,7 @@ Tạo phiếu chỉ từ báo hỏng `OPEN`, trong một giao dịch: báo hỏn
 
 GET /reports/summary, chỉ ADMIN, nhận `from`, `to` (ISO 8601 có múi giờ, khoảng không quá 366 ngày) và trả:
 
-- `requests: { total, byStatus }`: số yêu cầu có giờ bắt đầu trong khoảng, đếm theo `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `EXPIRED`.
+- `requests: { total, byStatus }`: số yêu cầu có giờ bắt đầu trong khoảng, đếm theo `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED` (phiếu bị hệ thống tự hủy theo BR-07 tính vào `CANCELLED`).
 - `roomUsage`: danh sách `{ roomCode, roomName, bookings, hours }` của các lượt đặt đang giữ phòng trong khoảng, xếp giảm dần theo số giờ.
 - `incidents: { reports, equipmentCount, equipment }`: số báo hỏng tạo trong khoảng, số thiết bị bị báo hỏng và danh sách `{ assetCode, name, roomCode, reports }` xếp theo số lần báo hỏng.
 - `brokenEquipment`: số thiết bị đang Hỏng hoặc Đang bảo trì; `openIncidents`: số báo hỏng chưa xử lý xong (hai số này tính tại thời điểm xem).
