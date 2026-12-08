@@ -12,13 +12,9 @@ test.describe('E2E-16 bàn giao và nhận trả', () => {
 
     await loginAs(page, request, ACCOUNTS.facility.email, '/facility');
     await expect(page.getByText('Máy chủ chưa cho nhân viên cơ sở vật chất')).toHaveCount(0);
-    // Tìm dòng của phiếu qua các trang danh sách đã duyệt.
+    // Danh sách xếp phiếu mới tạo trước nên phiếu vừa tạo nằm ở trang 1. Chờ bảng tải xong, không lật trang:
+    // lật trang ngay khi bảng chưa tải sẽ bỏ qua trang 1 và không bao giờ thấy phiếu.
     const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: r.code });
-    await expect(async () => {
-      if (await row.count()) return;
-      await page.locator('.ant-pagination-next').first().click();
-      expect(await row.count()).toBeGreaterThan(0);
-    }).toPass({ timeout: 30_000 });
     await expect(row).toContainText('Chưa bàn giao');
 
     await row.getByRole('button', { name: 'Bàn giao' }).click();
