@@ -107,15 +107,11 @@ maybe('duyệt phiếu trên PostgreSQL thật', () => {
     await expect(both(id)).rejects.toMatchObject({ code: 'INVALID_STATE' });
   });
 
-  test('hủy phiếu đã duyệt trước giờ bắt đầu: lượt đặt sang CANCELLED, báo nhân viên cơ sở vật chất; phiếu khác giữ được khung giờ đó', async () => {
+  test('phiếu đã duyệt xong không hủy được (FR-09, TC-09): lệnh hủy không có tác dụng, lượt đặt vẫn ACTIVE', async () => {
     const id = await sent(16);
     await both(id);
-    const res = await requests.cancel(requester, id, 'Hoãn hoạt động');
-    expect(res.status).toBe('CANCELLED');
-    expect((await prisma.roomBooking.findUnique({ where: { requestId: id } })).status).toBe('CANCELLED');
-    expect(await prisma.notification.count({ where: { requestId: id, userId: csvc.id, title: 'Yêu cầu đã duyệt bị hủy' } })).toBe(1);
-    expect((await prisma.auditLog.findFirst({ where: { entityId: id, action: 'REQUEST_CANCELLED' } })).beforeData).toEqual({ status: 'APPROVED' });
-    const next = await sent(16);
-    expect((await both(next)).status).toBe('APPROVED');
+    await expect(requests.cancel(requester, id, 'Hoãn hoạt động')).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    expect((await prisma.usageRequest.findUnique({ where: { id } })).status).toBe('APPROVED');
+    expect((await prisma.roomBooking.findUnique({ where: { requestId: id } })).status).toBe('ACTIVE');
   });
 });

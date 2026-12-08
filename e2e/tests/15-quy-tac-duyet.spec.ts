@@ -69,4 +69,22 @@ test.describe('E2E-18 quy tắc duyệt', () => {
     await page.locator('.ant-modal').getByRole('button', { name: 'Hủy' }).click();
     await expect(page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: code })).toContainText('từ 4000 người');
   });
+
+  test('BR-02: quản trị viên đổi số ngày làm việc phải gửi trước trên giao diện; phiếu gửi sau áp dụng giá trị mới', async ({ page, request }) => {
+    const headers = auth(await apiToken(request, ACCOUNTS.admin.email));
+    try {
+      await loginAs(page, request, ACCOUNTS.admin.email, '/admin/approval-rules');
+      const input = page.getByLabel('Số ngày làm việc phải gửi trước');
+      await expect(input).toHaveValue('3');
+      await input.fill('10');
+      await page.locator('.panel').filter({ hasText: 'Thời hạn gửi yêu cầu' }).getByRole('button', { name: 'Lưu' }).click();
+      await expect(page.getByText('Đã lưu: gửi yêu cầu trước ít nhất 10 ngày làm việc')).toBeVisible();
+      const r = await createRequest(request, { purpose: `Thời hạn ${runTag()}`, daysAhead: 6, hour: 9, room: 'C.03.01', submit: false });
+      const sent = await request.post(`/api/requests/${r.id}/submit`, { headers: auth(await apiToken(request, ACCOUNTS.requester.email)) });
+      expect([sent.status(), (await sent.json()).error.message]).toEqual([422, 'Phải gửi yêu cầu trước giờ sử dụng ít nhất 10 ngày làm việc.']);
+    } finally {
+      await request.patch('/api/settings', { headers, data: { leadWorkdays: 3 } });
+    }
+  });
 });
+

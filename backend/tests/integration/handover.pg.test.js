@@ -107,12 +107,4 @@ maybe('bàn giao và nhận trả trên PostgreSQL thật', () => {
     expect(mine.every((m) => /^Phòng A\.10\.02 chuyển sang bảo trì\. Yêu cầu REQ-\d{3,} lúc .+ có thể bị ảnh hưởng/.test(m.message))).toBe(true);
   });
 
-  test('phiếu đã bàn giao thì lệnh hủy ở cơ sở dữ liệu không có tác dụng, kể cả khi bỏ qua kiểm tra ở service', async () => {
-    const id = await approved();
-    clock.now = fromVN(2034, 3, 1, 7, 30);
-    await facility.handover(staff, id, {});
-    expect(await db.cancelRequest(id, 'Thử', fromVN(2034, 3, 1, 7, 40))).toBeNull();
-    expect((await prisma.usageRequest.findUnique({ where: { id } })).status).toBe('APPROVED');
-    await expect(requests.cancel(requester, id, 'Đổi ý')).rejects.toMatchObject({ code: 'INVALID_STATE' });
-  });
 });

@@ -1,0 +1,53 @@
+// FR-14: gửi email cho thông báo khi có cấu hình SMTP. Dùng bộ gửi giả nên không gửi thư thật.
+const { createMailer } = require('../../src/mailer');
+const { sendPendingEmails } = require('../../src/services/notificationService');
+const { fakeDb, login } = require('../helpers');
+
+const notify = (db, userId, over = {}) => {
+  const n = { id: `n-${db.notifications.length + 1}`, userId, requestId: 'req-1', title: 'Yêu cầu sử dụng phòng đã được duyệt', message: 'Yêu cầu REQ-001 đã được duyệt.', readAt: null, emailedAt: null, createdAt: new Date(), ...over };
+  db.notifications.push(n);
+  return n;
+};
+
+describe('FR-14 gửi email thông báo', () => {
+  test('không có SMTP_URL thì không tạo bộ gửi; có thì tạo', () => {
+    expect(createMailer({})).toBeNull();
+    expect(createMailer({ SMTP_URL: 'smtp://localhost:2525' })).toHaveProperty('send');
+  });
+
+  test('gửi mỗi thông báo một thư tới email người nhận, kèm đường dẫn tới phiếu; lần quét sau không gửi lại', async () => {
+    const db = fakeDb();
+    const sv = login(db, 'REQUESTER');
+    notify(db, sv.user.id);
+    notify(db, sv.user.id, { requestId: null, title: 'Thông báo chung', message: 'Nội dung' });
+    const sent = [];
+    const mailer = { send: async (m) => { sent.push(m); } };
+    expect(await sendPendingEmails(db, mailer, { appUrl: 'https://qlphong.example/' })).toBe(2);
+    expect(sent).toEqual([
+      { to: sv.user.email, subject: 'Yêu cầu sử dụng phòng đã được duyệt', text: 'Yêu cầu REQ-001 đã được duyệt.\n\nXem chi tiết: https://qlphong.example/requests/req-1' },
+      { to: sv.user.email, subject: 'Thông báo chung', text: 'Nội dung' },
+    ]);
+    expect(db.notifications.every((n) => n.emailedAt)).toBe(true);
+    expect(await sendPendingEmails(db, mailer, {})).toBe(0);
+  });
+
+  test('thư lỗi thì để lần sau gửi lại, thư khác vẫn gửi; tài khoản bị khóa không nhận email', async () => {
+    const db = fakeDb();
+    const a = login(db, 'REQUESTER');
+    const b = login(db, 'REQUESTER');
+    const locked = login(db, 'REQUESTER');
+    locked.user.status = 'LOCKED';
+    const fail = notify(db, a.user.id);
+    notify(db, b.user.id);
+    notify(db, locked.user.id);
+    const log = { error: jest.fn() };
+    const mailer = { send: async (m) => { if (m.to === a.user.email) throw new Error('Hộp thư đầy'); } };
+    expect(await sendPendingEmails(db, mailer, { log })).toBe(1);
+    expect(log.error).toHaveBeenCalledWith(`Gửi email thông báo ${fail.id} lỗi:`, 'Hộp thư đầy');
+    expect(fail.emailedAt).toBeNull();
+    expect(db.notifications.find((n) => n.userId === locked.user.id).emailedAt).toBeNull();
+    const ok = { send: async () => {} };
+    expect(await sendPendingEmails(db, ok, { log })).toBe(1);
+    expect(fail.emailedAt).not.toBeNull();
+  });
+});
