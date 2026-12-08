@@ -143,7 +143,7 @@ model ClassSchedule {
   @@map("class_schedule")
 }
 
-// status: DRAFT, PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED (BR-07). requestNo sinh mã REQ-001.
+// status: DRAFT, PENDING, APPROVED, REJECTED, CANCELLED (phiếu quá giờ chưa duyệt xong bị tự hủy theo BR-07). requestNo sinh mã REQ-001.
 model UsageRequest {
   id               String              @id @default(uuid()) @db.Uuid
   requestNo        Int                 @unique @default(autoincrement()) @map("request_no")
@@ -261,6 +261,8 @@ model Notification {
   title     String        @db.VarChar(200)
   message   String
   readAt    DateTime?     @map("read_at") @db.Timestamptz
+  // FR-14: đã gửi email lúc nào; null là chưa gửi (tác vụ gửi email chỉ chạy khi có SMTP_URL).
+  emailedAt DateTime?     @map("emailed_at") @db.Timestamptz
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([userId, readAt])
@@ -353,4 +355,14 @@ model MaintenanceTicket {
   note        String?
 
   @@map("maintenance_ticket")
+}
+
+// Cấu hình hệ thống quản trị viên đổi được (BR-02: lead_workdays, số ngày làm việc phải gửi yêu cầu trước).
+model SystemSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique @db.VarChar(50)
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("system_setting")
 }
