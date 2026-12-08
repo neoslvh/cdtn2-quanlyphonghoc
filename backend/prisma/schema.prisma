@@ -272,6 +272,8 @@ model Notification {
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([userId, readAt])
+  // Lượt quét gửi email lọc thư chưa gửi và đã đến giờ gửi lại.
+  @@index([emailedAt, emailNextAttemptAt])
   @@map("notification")
 }
 
