@@ -37,14 +37,22 @@ const p2 = (n: number) => String(n).padStart(2, '0');
 export const dmy = (d: Date) => `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
 export const stamp = (d: Date, hh: number, mm = 0) => `${dmy(d)} ${p2(hh)}:${p2(mm)}`;
 
-/** Nhập khoảng giờ vào ô chọn ngày giờ của Ant Design: gõ ngày giờ bắt đầu, Enter, gõ ngày giờ kết thúc, Enter. */
+/** Chọn một mốc giờ trong ô Giờ bắt đầu hoặc Giờ kết thúc: gõ để lọc danh sách rồi Enter. */
+export async function pickTime(page: Page, label: 'Giờ bắt đầu' | 'Giờ kết thúc', hhmm: string) {
+  await page.getByRole('combobox', { name: label }).click();
+  await page.keyboard.type(hhmm);
+  await page.keyboard.press('Enter');
+}
+
+/** Nhập khung giờ vào ô ngày và hai ô giờ. from, to dạng "dd/mm/yyyy HH:mm" (cùng ngày). */
 export async function pickRange(page: Page, from: string, to: string) {
-  const inputs = page.locator('.ant-picker-range input');
-  await inputs.nth(0).click();
-  await inputs.nth(0).fill(from);
-  await inputs.nth(0).press('Enter');
-  await inputs.nth(1).fill(to);
-  await inputs.nth(1).press('Enter');
+  const [date, start] = from.split(' ');
+  const dateInput = page.getByPlaceholder('Ngày sử dụng');
+  await dateInput.click();
+  await dateInput.fill(date);
+  await dateInput.press('Enter');
+  await pickTime(page, 'Giờ bắt đầu', start);
+  await pickTime(page, 'Giờ kết thúc', to.split(' ')[1]);
 }
 
 /** Mã duy nhất cho mỗi lần chạy, để dữ liệu tạo ra không đụng nhau giữa các lần chạy. */

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, loginAs, pickRange, stamp, workdaysAhead } from './support';
+import { ACCOUNTS, dmy, loginAs, pickRange, pickTime, stamp, workdaysAhead } from './support';
 
 // FR-06, FR-07, FR-08: tra cứu phòng trống, lập phiếu, gửi và các lỗi nghiệp vụ hiện đúng trên giao diện.
 test.describe('E2E-03 tra cứu phòng trống (PB-06)', () => {
@@ -33,14 +33,18 @@ test.describe('E2E-03 tra cứu phòng trống (PB-06)', () => {
     await expect(rows).toContainText('A.01.01');
   });
 
-  test('khung giờ gần nhất hôm nay điền sẵn giờ và chỉ còn phòng trống; giờ sai báo dưới ô nhập', async ({ page, request }) => {
+  test('khung giờ gần nhất điền sẵn ngày giờ và chỉ còn phòng trống; giờ kết thúc tự đặt và không quá 21:30', async ({ page, request }) => {
     await loginAs(page, request, ACCOUNTS.requester.email, '/rooms/search');
     await page.getByRole('button', { name: 'Khung giờ gần nhất' }).click();
-    await expect(page.locator('.ant-picker-range input').first()).not.toHaveValue('');
+    await expect(page.getByPlaceholder('Ngày sử dụng')).not.toHaveValue('');
     await expect(page.getByRole('heading', { name: /Phòng còn trống \(\d+\)/ })).toBeVisible();
-    const d = workdaysAhead(30);
-    await pickRange(page, stamp(d, 20), stamp(d, 22));
-    await expect(page.getByText('Giờ kết thúc không muộn hơn 21:30')).toBeVisible();
+    // Chọn giờ bắt đầu thì giờ kết thúc tự là 2 giờ sau, nhưng không vượt 21:30; danh sách giờ kết thúc dừng ở 21:30.
+    await pickTime(page, 'Giờ bắt đầu', '20:00');
+    const [, end] = await page.locator('.slot-picker .ant-select').all();
+    await expect(end).toContainText('21:30');
+    await page.getByRole('combobox', { name: 'Giờ kết thúc' }).click();
+    await page.keyboard.type('21:45');
+    await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option')).toHaveCount(0);
   });
 
   test('xóa lọc làm sạch form và quay về mọi phòng', async ({ page, request }) => {
@@ -68,7 +72,8 @@ test.describe('E2E-04 tạo và gửi yêu cầu (PB-07)', () => {
     await expect(page).toHaveURL(/\/requests\/new$/);
     // Phiếu được điền sẵn phòng, giờ và số người từ kết quả tra cứu.
     await expect(page.locator('.ant-select-content').filter({ hasText: 'D.02.01' })).toBeVisible();
-    await expect(page.locator('.ant-picker-range input').first()).toHaveValue(stamp(d, 14));
+    await expect(page.getByPlaceholder('Ngày sử dụng')).toHaveValue(dmy(d));
+    await expect(page.locator('.slot-picker .ant-select').first()).toContainText('14:00');
     await page.getByPlaceholder(/Sinh hoạt chuyên đề/).fill('Sinh hoạt chuyên đề kiểm thử tự động');
     // Chọn phòng thì form tự điền sẵn các loại thiết bị phòng đang có, người dùng chỉ chỉnh số lượng.
     await expect(page.locator('.ant-select-content').filter({ hasText: /Micro \(có \d+\)/ })).toBeVisible();
