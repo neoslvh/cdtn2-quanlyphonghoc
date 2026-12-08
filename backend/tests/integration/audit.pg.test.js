@@ -93,4 +93,19 @@ maybe('nhật ký và thông báo trên PostgreSQL thật', () => {
     const log = await audits.list({ entityType: 'import_batch', entityId: preview.batchId, userId: pdt.id }, { page: 1, pageSize: 10 });
     expect(log.items.map((a) => a.action).sort()).toEqual(['SCHEDULE_IMPORT_DISCARDED', 'SCHEDULE_IMPORT_PREVIEWED']);
   });
+
+  test('FR-14: thư gửi lỗi được đếm số lần; đủ số lần tối đa thì không còn trong danh sách chờ gửi', async () => {
+    const n = await prisma.notification.create({ data: { userId: requester.id, title: semester, message: 'Thử gửi email' } });
+    try {
+      const waiting = async () => (await db.listUnsentEmails(10000, 2)).some((x) => x.id === n.id);
+      expect(await waiting()).toBe(true);
+      await db.markEmailFailed(n.id);
+      expect(await waiting()).toBe(true);
+      await db.markEmailFailed(n.id);
+      expect(await waiting()).toBe(false);
+      expect((await prisma.notification.findUnique({ where: { id: n.id } })).emailAttempts).toBe(2);
+    } finally {
+      await prisma.notification.delete({ where: { id: n.id } });
+    }
+  });
 });
