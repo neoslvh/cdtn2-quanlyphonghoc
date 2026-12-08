@@ -238,14 +238,15 @@ function fakeDb() {
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
-    listUnsentEmails: async (limit, maxAttempts) =>
+    listUnsentEmails: async (limit, maxAttempts, now) =>
       notifications
-        .filter((n) => !n.emailedAt && (n.emailAttempts || 0) < maxAttempts && (users.find((u) => u.id === n.userId) || {}).status === 'ACTIVE')
+        .filter((n) => !n.emailedAt && (n.emailAttempts || 0) < maxAttempts && !(n.emailNextAttemptAt > now) && (users.find((u) => u.id === n.userId) || {}).status === 'ACTIVE')
         .slice(0, limit)
-        .map((n) => ({ id: n.id, title: n.title, message: n.message, requestId: n.requestId, user: { email: users.find((u) => u.id === n.userId).email } })),
-    markEmailFailed: async (nid) => {
+        .map((n) => ({ id: n.id, title: n.title, message: n.message, requestId: n.requestId, emailAttempts: n.emailAttempts || 0, user: { email: users.find((u) => u.id === n.userId).email } })),
+    markEmailFailed: async (nid, nextAttemptAt) => {
       const n = notifications.find((x) => x.id === nid);
       n.emailAttempts = (n.emailAttempts || 0) + 1;
+      n.emailNextAttemptAt = nextAttemptAt;
     },
     markEmailed: async (nid, now) => {
       const n = notifications.find((x) => x.id === nid);

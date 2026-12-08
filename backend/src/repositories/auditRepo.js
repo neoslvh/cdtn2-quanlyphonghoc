@@ -18,18 +18,24 @@ function createAuditRepo(prisma) {
     createNotification: (entry) => notify(prisma, entry),
 
     /** Thông báo chưa gửi email, cũ trước, kèm email người nhận đang hoạt động (FR-14). */
-    listUnsentEmails: (limit, maxAttempts) =>
+    listUnsentEmails: (limit, maxAttempts, now) =>
       prisma.notification.findMany({
-        where: { emailedAt: null, emailAttempts: { lt: maxAttempts }, user: { status: 'ACTIVE' } },
+        where: {
+          emailedAt: null,
+          emailAttempts: { lt: maxAttempts },
+          OR: [{ emailNextAttemptAt: null }, { emailNextAttemptAt: { lte: now } }],
+          user: { status: 'ACTIVE' },
+        },
         orderBy: { createdAt: 'asc' },
         take: limit,
-        select: { id: true, title: true, message: true, requestId: true, user: { select: { email: true } } },
+        select: { id: true, title: true, message: true, requestId: true, emailAttempts: true, user: { select: { email: true } } },
       }),
 
-    /** Đánh dấu đã gửi email; có điều kiện emailed_at còn trống nên hai lần quét chồng nhau không ghi đè. Trả true nếu vừa đánh dấu. */
-    /** Ghi thêm một lần gửi email lỗi. */
-    markEmailFailed: (id) => prisma.notification.update({ where: { id }, data: { emailAttempts: { increment: 1 } } }),
+    /** Ghi thêm một lần gửi email lỗi và thời điểm được gửi lại. */
+    markEmailFailed: (id, nextAttemptAt) =>
+      prisma.notification.update({ where: { id }, data: { emailAttempts: { increment: 1 }, emailNextAttemptAt: nextAttemptAt } }),
 
+    /** Đánh dấu đã gửi email; có điều kiện emailed_at còn trống nên hai lần quét chồng nhau không ghi đè. Trả true nếu vừa đánh dấu. */
     markEmailed: async (id, now) => (await prisma.notification.updateMany({ where: { id, emailedAt: null }, data: { emailedAt: now } })).count === 1,
 
     /** Thông báo của một người, mới nhất trước. unread chỉ lấy thông báo chưa đọc. Trả { items, total, unread }. */

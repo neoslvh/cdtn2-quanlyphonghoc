@@ -47,11 +47,12 @@ describe('FR-14 gửi email thông báo', () => {
     expect(fail.emailedAt).toBeNull();
     expect(db.notifications.find((n) => n.userId === locked.user.id).emailedAt).toBeNull();
     const ok = { send: async () => {} };
-    expect(await sendPendingEmails(db, ok, { log })).toBe(1);
+    const later = new Date(Date.now() + 60 * 1000);
+    expect(await sendPendingEmails(db, ok, { log, clock: () => later })).toBe(1);
     expect(fail.emailedAt).not.toBeNull();
   });
 
-  test('thư lỗi 5 lần thì thôi gửi, 50 thư lỗi không chặn thông báo mới phía sau', async () => {
+  test('thư lỗi 8 lần thì thôi gửi, 50 thư lỗi không chặn thông báo mới phía sau', async () => {
     const db = fakeDb();
     const bad = login(db, 'REQUESTER');
     const good = login(db, 'REQUESTER');
@@ -60,8 +61,46 @@ describe('FR-14 gửi email thông báo', () => {
     const tries = { bad: 0 };
     const mailer = { send: async (m) => { if (m.to === bad.user.email) { tries.bad++; throw new Error('Địa chỉ không tồn tại'); } } };
     const log = { error: () => {} };
-    for (let sweep = 0; sweep < 7; sweep++) await sendPendingEmails(db, mailer, { log });
+    const t0 = Date.now();
+    // Mỗi lượt quét cách nhau 3 giờ, đủ lâu hơn mọi khoảng chờ giữa hai lần thử.
+    for (let sweep = 0; sweep < 10; sweep++) await sendPendingEmails(db, mailer, { log, clock: () => new Date(t0 + sweep * 3 * 3600 * 1000) });
     expect(fresh.emailedAt).not.toBeNull();
-    expect(tries.bad).toBe(50 * 5);
+    expect(tries.bad).toBe(50 * 8);
+  });
+
+  test('thư lỗi được gửi lại sau khoảng chờ tăng dần 1, 2, 4 phút, để máy gửi thư sập ngắn hạn không làm mất thư', async () => {
+    const db = fakeDb();
+    const sv = login(db, 'REQUESTER');
+    const n = notify(db, sv.user.id);
+    let down = true;
+    let tries = 0;
+    const mailer = { send: async () => { tries++; if (down) throw new Error('Máy gửi thư không phản hồi'); } };
+    const log = { error: () => {} };
+    const t0 = Date.now();
+    const at = (min) => ({ log, clock: () => new Date(t0 + min * 60 * 1000) });
+    await sendPendingEmails(db, mailer, at(0));
+    await sendPendingEmails(db, mailer, at(0.5));
+    expect(tries).toBe(1);
+    await sendPendingEmails(db, mailer, at(1));
+    expect(tries).toBe(2);
+    await sendPendingEmails(db, mailer, at(2));
+    expect(tries).toBe(2);
+    down = false;
+    await sendPendingEmails(db, mailer, at(3));
+    expect([tries, n.emailedAt]).toEqual([3, new Date(t0 + 3 * 60 * 1000)]);
+  });
+
+  test('ghi số lần thử lỗi cũng không làm dừng lượt quét, các thư sau vẫn gửi', async () => {
+    const db = fakeDb();
+    const a = login(db, 'REQUESTER');
+    const b = login(db, 'REQUESTER');
+    notify(db, a.user.id);
+    const second = notify(db, b.user.id);
+    db.markEmailFailed = async () => { throw new Error('Mất kết nối cơ sở dữ liệu'); };
+    const log = { error: jest.fn() };
+    const mailer = { send: async (m) => { if (m.to === a.user.email) throw new Error('Hộp thư đầy'); } };
+    expect(await sendPendingEmails(db, mailer, { log })).toBe(1);
+    expect(second.emailedAt).not.toBeNull();
+    expect(log.error).toHaveBeenCalledTimes(2);
   });
 });
