@@ -235,7 +235,7 @@ function SessionList({ reloadKey }) {
     <div className="panel" style={{ marginTop: 16 }}>
       <h2>Bước 3. Tra cứu các buổi học</h2>
       <div className="form-row">
-        <Select allowClear size="large" placeholder="Tất cả phòng" style={{ minWidth: 180 }} value={filter.roomCode} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, roomCode: v })); }} options={rooms.map((r) => ({ value: r.code, label: r.code }))} />
+        <Select allowClear showSearch size="large" placeholder="Tất cả phòng" style={{ minWidth: 180 }} value={filter.roomCode} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, roomCode: v })); }} options={rooms.map((r) => ({ value: r.code, label: r.code }))} />
         <DatePicker.RangePicker size="large" format="DD/MM/YYYY" value={filter.range} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, range: v || undefined })); }} />
         <Select allowClear size="large" placeholder="Mọi trạng thái" style={{ minWidth: 170 }} value={filter.status} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, status: v })); }} options={Object.entries(SESSION_STATUS).map(([value, [, label]]) => ({ value, label }))} />
       </div>

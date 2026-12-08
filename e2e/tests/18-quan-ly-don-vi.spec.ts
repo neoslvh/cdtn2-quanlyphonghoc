@@ -19,7 +19,8 @@ test.describe('E2E-20 quản lý đơn vị', () => {
     expect(await listed()).toBe(true);
 
     await row.getByRole('button', { name: 'Ngừng hoạt động' }).click();
-    await expect(row).toContainText('Ngừng hoạt động');
+    // Chờ nút đổi thành Mở lại, tức là máy chủ đã lưu.
+    await expect(row.getByRole('button', { name: 'Mở lại' })).toBeVisible();
     expect(await listed()).toBe(false);
 
     await row.getByRole('button', { name: 'Xóa' }).click();

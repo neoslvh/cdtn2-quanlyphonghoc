@@ -78,6 +78,8 @@ npm run db:seed
 npm run dev
 ```
 
+Dữ liệu mẫu dựng theo thông tin công khai của Trường Đại học Văn Lang: 34 phòng ở ba cơ sở. Cơ sở 3 có Tòa A với Hội trường Trịnh Công Sơn, Tòa F với phòng học, Tòa G với phòng máy và Hội trường N2T1. Cơ sở 1 có Tòa B, Cơ sở 2 có Tòa C cho khối sức khỏe. Mã phòng và sức chứa phòng học là số giả định. Vài thiết bị để sẵn trạng thái hỏng hoặc đang bảo trì. Seed không nạp lịch học. Muốn có lịch học khi demo, đăng nhập tài khoản Phòng Đào tạo, vào Lịch học chính khóa và nhập tệp `docs/mau/ThoiKhoaBieu_mau_HK2_2026-2027.csv` (18 lớp, 270 buổi học kỳ 2 năm 2026-2027). Mã môn trong tệp là mã minh họa.
+
 API chạy tại http://localhost:3000/api/hello.
 
 ### 3.2. Frontend

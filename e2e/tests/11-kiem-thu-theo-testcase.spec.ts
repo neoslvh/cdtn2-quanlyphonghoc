@@ -158,6 +158,8 @@ test.describe('E2E-14 kiểm thử theo test case', () => {
     await page.getByRole('spinbutton').first().fill('20');
     await page.getByPlaceholder(/Sinh hoạt chuyên đề/).fill(tag);
     await page.locator('.ant-select').filter({ hasText: 'Chọn phòng' }).click();
+    // Danh sách phòng dài nên gõ mã để lọc rồi mới chọn.
+    await page.keyboard.type('B.05.04');
     await page.locator('.ant-select-item-option').filter({ hasText: 'B.05.04' }).click();
     await page.locator('input[type=file]').setInputFiles({ name: 'ke-hoach.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') });
     await page.getByRole('button', { name: 'Lưu nháp' }).click();
