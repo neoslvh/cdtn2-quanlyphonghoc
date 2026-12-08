@@ -13,7 +13,7 @@ const toNotification = (n) => ({
 
 const EMAIL_BATCH = 50;
 // Thư lỗi đủ số lần này thì thôi gửi (ví dụ địa chỉ email sai), để không chiếm chỗ của thông báo mới trong mỗi lượt quét.
-const EMAIL_MAX_ATTEMPTS = 5;
+const EMAIL_MAX_ATTEMPTS = 8;
 
 /**
  * Gửi email cho các thông báo chưa gửi (FR-14): tiêu đề là tiêu đề thông báo, nội dung kèm đường dẫn tới phiếu nếu có appUrl.
@@ -21,13 +21,16 @@ const EMAIL_MAX_ATTEMPTS = 5;
  */
 async function sendPendingEmails(repo, mailer, { appUrl, clock = () => new Date(), log = console } = {}) {
   let sent = 0;
-  for (const n of await repo.listUnsentEmails(EMAIL_BATCH, EMAIL_MAX_ATTEMPTS)) {
+  for (const n of await repo.listUnsentEmails(EMAIL_BATCH, EMAIL_MAX_ATTEMPTS, clock())) {
     const link = appUrl && n.requestId ? `\n\nXem chi tiết: ${appUrl.replace(/\/$/, '')}/requests/${n.requestId}` : '';
     try {
       await mailer.send({ to: n.user.email, subject: n.title, text: `${n.message}${link}` });
     } catch (err) {
       log.error(`Gửi email thông báo ${n.id} lỗi:`, err.message);
-      await repo.markEmailFailed(n.id);
+      // Chờ 1, 2, 4... phút rồi mới gửi lại, để máy gửi thư sập ngắn hạn không đốt hết số lần thử.
+      const next = new Date(clock().getTime() + 2 ** n.emailAttempts * 60 * 1000);
+      // Lỗi ghi số lần thử chỉ ghi nhật ký, không làm dừng các thư còn lại trong lượt quét.
+      await repo.markEmailFailed(n.id, next).catch((e) => log.error(`Ghi lần gửi lỗi của thông báo ${n.id} lỗi:`, e.message));
       continue;
     }
     if (await repo.markEmailed(n.id, clock())) sent++;
