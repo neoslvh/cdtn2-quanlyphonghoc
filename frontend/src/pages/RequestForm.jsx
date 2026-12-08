@@ -19,6 +19,8 @@ export default function RequestForm() {
   const [orgs, setOrgs] = useState([]);
   const [rooms, setRooms] = useState([]);
   const [freeRooms, setFreeRooms] = useState(null);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [roomsError, setRoomsError] = useState(null);
   const [files, setFiles] = useState([]);
   const [draft, setDraft] = useState(null);
   const [error, setError] = useState(null);
@@ -35,19 +37,26 @@ export default function RequestForm() {
   const from = timed ? range[0].format() : '';
   const to = timed ? range[1].format() : '';
 
-  // Phòng còn trống theo giờ, số người, cơ sở, loại phòng. Chưa chọn giờ thì là mọi phòng đang dùng được.
+  // Phòng còn trống theo giờ, số người, cơ sở, loại phòng. Chưa chọn giờ thì là mọi phòng đang dùng được. Chờ 300ms sau lần
+  // nhập cuối mới gọi; khi máy chủ báo điều kiện sai (ví dụ kết thúc sau 21:30) thì hiện lý do, không hiện danh sách cũ.
   useEffect(() => {
     const q = new URLSearchParams({ pageSize: 100 });
-    if (from) q.set('from', from);
-    if (from) q.set('to', to);
+    if (from) {
+      q.set('from', from);
+      q.set('to', to);
+    }
     if (watchedCount > 0) q.set('capacity', watchedCount);
     if (campus) q.set('campus', campus);
     if (roomType) q.set('roomType', roomType);
     let live = true;
-    api(`/rooms/available?${q}`)
-      .then((d) => live && setFreeRooms(d.items))
-      .catch(() => live && setFreeRooms(null));
-    return () => { live = false; };
+    setRoomsLoading(true);
+    const timer = setTimeout(() => {
+      api(`/rooms/available?${q}`)
+        .then((d) => { if (live) { setFreeRooms(d.items); setRoomsError(null); } })
+        .catch((e) => { if (live) { setFreeRooms([]); setRoomsError(e.details?.[0]?.message || e.message); } })
+        .finally(() => live && setRoomsLoading(false));
+    }, 300);
+    return () => { live = false; clearTimeout(timer); };
   }, [from, to, watchedCount, campus, roomType]);
 
   useEffect(() => {
@@ -244,9 +253,10 @@ export default function RequestForm() {
               label="Phòng đề xuất"
               name="roomId"
               rules={[{ required: true, message: 'Chọn phòng' }]}
-              extra={timed && freeRooms ? `${freeRooms.length} phòng còn trống trong khung giờ đã chọn` : 'Chọn thời gian sử dụng để chỉ hiện phòng còn trống'}
+              validateStatus={roomsError ? 'warning' : undefined}
+              extra={roomsError || (roomsLoading ? 'Đang tìm phòng phù hợp...' : timed && freeRooms ? `${freeRooms.length} phòng còn trống trong khung giờ đã chọn` : 'Chọn thời gian sử dụng để chỉ hiện phòng còn trống')}
             >
-              <Select size="large" showSearch={{ optionFilterProp: 'label' }} placeholder="Chọn phòng" options={roomOptions} notFoundContent="Không có phòng phù hợp, thử đổi giờ hoặc bỏ bớt bộ lọc" />
+              <Select size="large" showSearch={{ optionFilterProp: 'label' }} placeholder="Chọn phòng" loading={roomsLoading} options={roomsLoading ? roomOptions.filter((o) => o.value === roomId) : roomOptions} notFoundContent="Không có phòng phù hợp, thử đổi giờ hoặc bỏ bớt bộ lọc" />
             </Form.Item>
             {room && watchedCount > room.capacity ? <Alert type="warning" showIcon title={`Số người (${watchedCount}) vượt sức chứa của phòng ${room.code} (${room.capacity} chỗ).`} /> : null}
           </div>

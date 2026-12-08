@@ -101,7 +101,7 @@ test.describe.serial('E2E-06 nhập thời khóa biểu (PB-23)', () => {
     await page.locator('.ant-form-item').filter({ hasText: 'Cơ sở' }).locator('.ant-select').click();
     await page.locator('.ant-select-item-option').filter({ hasText: 'Cơ sở 2' }).click();
     await page.getByRole('button', { name: 'Tìm phòng' }).click();
-    await expect(page.getByRole('heading', { name: /Phòng gợi ý/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Phòng còn trống/ })).toBeVisible();
     await expect(page.locator('.ant-table-tbody')).not.toContainText('C.03.02');
     await expect(page.locator('.ant-table-tbody')).toContainText('C.03.01');
   });

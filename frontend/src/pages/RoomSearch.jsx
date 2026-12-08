@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Alert, Button, Checkbox, DatePicker, Empty, Form, InputNumber, Select, Table, Tag } from 'antd';
+import { Alert, Button, Checkbox, DatePicker, Empty, Form, Input, InputNumber, Select, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { CAMPUSES, EQUIPMENT, ROOM_TYPE } from '../constants';
+import { nearestSlot } from '../slots';
 import RoomBookings from './RoomBookings';
 
 const PICKABLE = ['MICROPHONE', 'PROJECTOR', 'AUDIO', 'AIR_CONDITIONER'];
@@ -31,7 +32,7 @@ function EquipmentPicker({ value = {}, onChange }) {
   );
 }
 
-const columns = (onPick, onSchedule) => [
+const columns = (onPick, onSchedule, timed) => [
 
   { title: 'Mã phòng', dataIndex: 'code', width: 110, render: (v) => <b>{v}</b> },
   { title: 'Cơ sở', dataIndex: 'campus', width: 100 },
@@ -42,67 +43,96 @@ const columns = (onPick, onSchedule) => [
     dataIndex: 'equipment',
     render: (eq) => Object.entries(eq).map(([t, n]) => <Tag key={t}>{EQUIPMENT[t] || t} x{n}</Tag>),
   },
-  { title: 'Trạng thái', width: 110, render: () => <Tag color="green">Còn trống</Tag> },
+  ...(timed ? [{ title: 'Trạng thái', width: 110, render: () => <Tag color="green">Còn trống</Tag> }] : []),
   { title: '', width: 70, render: (_, room) => <Button type="link" size="small" onClick={() => onSchedule(room)}>Lịch</Button> },
   ...(onPick ? [{ title: '', width: 90, render: (_, room) => <Button type="primary" size="small" onClick={() => onPick(room)}>Chọn</Button> }] : []),
 ];
 
-// WF-02: tra cứu phòng trống theo phiếu đề xuất (FR-06). Máy chủ lọc và phân trang, giao diện chỉ gửi điều kiện và hiện kết quả.
+// WF-02: tra cứu phòng (FR-06). Mở trang là thấy mọi phòng đang dùng được; khung giờ, số người, cơ sở, loại phòng, thiết bị và
+// từ khóa là bộ lọc, tự áp dụng sau 300ms kể từ lần nhập cuối. Có khung giờ thì chỉ còn phòng trống trong khung giờ đó.
 export default function RoomSearch() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [form] = Form.useForm();
-  const [state, setState] = useState({ loading: false, error: null, data: null, query: null });
+  const [state, setState] = useState({ loading: true, error: null, data: null, query: null });
   const [schedule, setSchedule] = useState(null);
+  const timer = useRef(null);
+  const seq = useRef(0);
 
-  const search = async (values, page = 1) => {
-    const [from, to] = values.range;
-    const params = new URLSearchParams({ from: from.format(), to: to.format(), capacity: values.capacity, page, pageSize: 10 });
+  const search = useCallback(async (values, page = 1) => {
+    const params = new URLSearchParams({ page, pageSize: 10 });
+    const [from, to] = values.range || [];
+    if (from && to) {
+      params.set('from', from.format());
+      params.set('to', to.format());
+    }
+    if (values.capacity) params.set('capacity', values.capacity);
+    if (values.q?.trim()) params.set('q', values.q.trim());
     if (values.campus) params.set('campus', values.campus);
     if (values.roomType) params.set('roomType', values.roomType);
     const eq = Object.entries(values.equipment || {}).map(([t, n]) => `${t}:${n}`).join(',');
     if (eq) params.set('equipment', eq);
+    const mine = ++seq.current;
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await api(`/rooms/available?${params}`);
-      setState({ loading: false, error: null, data, query: { values, page } });
+      if (mine === seq.current) setState({ loading: false, error: null, data, query: { values, page } });
     } catch (err) {
+      if (mine !== seq.current) return;
       const fields = (err.details || []).filter((d) => d.field).map((d) => ({ name: d.field === 'from' || d.field === 'to' ? 'range' : d.field, errors: [d.message] }));
       if (fields.length) form.setFields(fields);
       setState({ loading: false, error: fields.length ? null : err.message, data: null, query: null });
     }
+  }, [form]);
+  const later = (values) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => search(values), 300);
+  };
+  useEffect(() => {
+    search({});
+    return () => clearTimeout(timer.current);
+  }, [search]);
+
+  const onValuesChange = (_, all) => {
+    // Kiểm tra khung giờ ở giao diện trước, sai thì báo dưới ô và chưa gọi máy chủ.
+    form.validateFields(['range']).then(() => later(all), () => clearTimeout(timer.current));
+  };
+  const pickNearest = () => {
+    form.setFieldValue('range', nearestSlot());
+    onValuesChange(null, form.getFieldsValue());
   };
 
   const pick = (room) => {
     const { range, capacity } = state.query.values;
-    navigate('/requests/new', { state: { roomId: room.id, startAt: range[0].format(), endAt: range[1].format(), participantCount: capacity } });
+    navigate('/requests/new', { state: { roomId: room.id, ...(range ? { startAt: range[0].format(), endAt: range[1].format() } : {}), participantCount: capacity } });
   };
 
   const rangeRule = {
     validator: (_, v) => {
-      if (!v) return Promise.reject(new Error('Chọn khung giờ sử dụng'));
+      if (!v || !v[0] || !v[1]) return Promise.resolve();
       const [a, b] = v;
       if (!b.isAfter(a) || !b.isSame(a, 'day')) return Promise.reject(new Error('Giờ kết thúc phải sau giờ bắt đầu và trong cùng ngày'));
       if (b.hour() * 60 + b.minute() > 21 * 60 + 30) return Promise.reject(new Error('Giờ kết thúc không muộn hơn 21:30'));
       return Promise.resolve();
     },
   };
+  const timed = Boolean(state.query?.values.range?.[0]);
 
   return (
     <>
       <section className="app-band">
-        <h1>Tra cứu phòng trống</h1>
-        <p>Chọn khung giờ và số người để xem phòng còn trống, không trùng lịch học chính khóa hay lượt đặt đã duyệt.</p>
+        <h1>Tra cứu phòng</h1>
+        <p>Danh sách hiện mọi phòng đang dùng được. Chọn khung giờ để chỉ còn phòng trống, không trùng lịch học chính khóa hay lượt đặt đã duyệt.</p>
       </section>
       <div className="app-content">
         <div className="panel">
-          <h2>Điều kiện sử dụng</h2>
-          <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => search(v)} initialValues={{ equipment: {} }}>
+          <h2>Bộ lọc</h2>
+          <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => search(v)} onValuesChange={onValuesChange} initialValues={{ equipment: {} }}>
             <div className="form-row">
-              <Form.Item label="Khung giờ sử dụng" name="range" rules={[rangeRule]} className="grow2">
+              <Form.Item label="Khung giờ sử dụng" name="range" rules={[rangeRule]} className="grow2" extra={<Button type="link" size="small" style={{ padding: 0 }} onClick={pickNearest}>Khung giờ gần nhất hôm nay</Button>}>
                 <DatePicker.RangePicker showTime={{ format: 'HH:mm', minuteStep: 15 }} format="DD/MM/YYYY HH:mm" size="large" style={{ width: '100%' }} disabledDate={(d) => d.isBefore(dayjs(), 'day')} />
               </Form.Item>
-              <Form.Item label="Số người tham dự" name="capacity" rules={[{ required: true, message: 'Nhập số người' }]}>
+              <Form.Item label="Số người tham dự" name="capacity">
                 <InputNumber min={1} max={1000} size="large" style={{ width: '100%' }} placeholder="80" />
               </Form.Item>
               <Form.Item label="Cơ sở" name="campus">
@@ -112,11 +142,14 @@ export default function RoomSearch() {
                 <Select size="large" allowClear placeholder="Tất cả" options={Object.entries(ROOM_TYPE).map(([value, label]) => ({ value, label }))} />
               </Form.Item>
             </div>
+            <Form.Item label="Mã hoặc tên phòng" name="q">
+              <Input size="large" allowClear placeholder="Ví dụ G.03 hoặc Trịnh Công Sơn" maxLength={50} />
+            </Form.Item>
             <Form.Item label="Thiết bị cần có" name="equipment">
               <EquipmentPicker />
             </Form.Item>
             <div className="form-actions">
-              <Button onClick={() => { form.resetFields(); setState({ loading: false, error: null, data: null, query: null }); }}>Xóa lọc</Button>
+              <Button onClick={() => { form.resetFields(); clearTimeout(timer.current); search({}); }}>Xóa lọc</Button>
               <Button type="primary" htmlType="submit" loading={state.loading}>Tìm phòng</Button>
             </div>
           </Form>
@@ -125,14 +158,15 @@ export default function RoomSearch() {
         {state.error && <Alert type="error" showIcon title={state.error} style={{ marginTop: 16 }} />}
         {state.data && (
           <div className="panel" style={{ marginTop: 16 }}>
-            <h2>Phòng gợi ý ({state.data.total})</h2>
+            <h2>{timed ? `Phòng còn trống (${state.data.total})` : `Phòng đang dùng được (${state.data.total})`}</h2>
             <Table
               rowKey="id"
               size="middle"
-              columns={columns(user.role === 'REQUESTER' ? pick : null, setSchedule)}
+              loading={state.loading}
+              columns={columns(user.role === 'REQUESTER' ? pick : null, setSchedule, timed)}
               dataSource={state.data.items}
               scroll={{ x: 760 }}
-              locale={{ emptyText: <Empty description="Không có phòng nào thỏa điều kiện. Thử đổi khung giờ hoặc giảm bớt thiết bị." /> }}
+              locale={{ emptyText: <Empty description="Không có phòng nào thỏa bộ lọc. Thử đổi khung giờ hoặc bỏ bớt điều kiện." /> }}
               pagination={{ current: state.data.page, pageSize: state.data.pageSize, total: state.data.total, showSizeChanger: false, onChange: (p) => search(state.query.values, p) }}
             />
             {user.role === 'REQUESTER' ? <p className="note">Bấm Chọn để lập phiếu đề xuất với phòng và khung giờ này.</p> : <p className="note">Chỉ tài khoản Người đăng ký mới lập được phiếu đề xuất.</p>}
