@@ -30,8 +30,8 @@ setInterval(overdue, 60 * 1000).unref();
 
 // FR-14: khi có SMTP_URL, mỗi phút gửi email cho các thông báo mới. Không cấu hình thì chỉ thông báo trên giao diện.
 const mailer = createMailer();
+const appUrl = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL;
 if (mailer) {
-  const appUrl = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL;
   const mail = () => sendPendingEmails(db, mailer, { appUrl }).then((n) => n && console.log(`Đã gửi ${n} email thông báo`)).catch((err) => console.error('Gửi email thông báo lỗi:', err.message));
   mail();
   setInterval(mail, 60 * 1000).unref();
@@ -41,6 +41,6 @@ if (mailer) {
 
 const port = Number(process.env.PORT) || 3000;
 // Mặc định đóng đăng ký tự do, tài khoản do quản trị viên cấp theo SRS (FR-01, US-17). Đặt ALLOW_SELF_REGISTRATION=true để mở.
-createApp({ db, jwtSecret, allowRegistration: process.env.ALLOW_SELF_REGISTRATION === 'true', storage: createDiskStorage(process.env.UPLOAD_DIR || './uploads') }).listen(port, () => {
+createApp({ db, jwtSecret, allowRegistration: process.env.ALLOW_SELF_REGISTRATION === 'true', mailer, appUrl, storage: createDiskStorage(process.env.UPLOAD_DIR || './uploads') }).listen(port, () => {
   console.log(`API đang chạy tại http://localhost:${port}`);
 });

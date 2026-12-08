@@ -14,8 +14,8 @@ Tài liệu này bổ sung cho SRS (FR-01, FR-02, US-17) và ERD v4.1, ghi lại
 | POST | /auth/logout | Đã đăng nhập | Trả 204. Máy khách tự xóa token. |
 | POST | /auth/change-password | Đã đăng nhập | Đổi mật khẩu, trả `user` và `token` mới. |
 | GET | /users | ADMIN | Danh sách tài khoản, lọc theo `status`. |
-| POST | /users | ADMIN | Cấp tài khoản, trả `user` và `temporaryPassword` (chỉ hiện một lần). |
-| PATCH | /users/:id | ADMIN | Đổi `status`, `role`, `fullName`, hoặc đặt `resetPassword: true` để sinh mật khẩu tạm mới. |
+| POST | /users | ADMIN | Cấp tài khoản, trả `user`, `temporaryPassword` (chỉ hiện một lần) và `emailSent`. Khi máy chủ có `SMTP_URL`, mật khẩu tạm được gửi ngay qua email tới người được cấp; `emailSent` cho biết thư đã gửi được hay chưa. |
+| PATCH | /users/:id | ADMIN | Đổi `status`, `role`, `fullName`, hoặc đặt `resetPassword: true` để sinh mật khẩu tạm mới. Khi đặt lại mật khẩu, mật khẩu tạm mới cũng được gửi qua email và phản hồi có thêm `emailSent`. |
 | GET | /admin/organizations | ADMIN | Mọi đơn vị kể cả ngừng hoạt động, mỗi đơn vị có `name`, `type`, `managesSchedule`, `active`, `inUse`. |
 | POST | /organizations | ADMIN | Thêm đơn vị, gửi `name`, `type` (`REQUESTER_UNIT`, `APPROVAL_UNIT`, `FACILITY_UNIT`), `managesSchedule`, `active`. |
 | PATCH | /organizations/:id | ADMIN | Sửa đơn vị, trường không gửi giữ giá trị cũ. Gửi `active: false` để ngừng hoạt động. |
@@ -45,3 +45,7 @@ Bảng `user` có thêm hai cột.
 Tên đơn vị không trùng nhau (không phân biệt hoa thường). Đơn vị đã có người dùng, phiếu, bước duyệt hoặc quy tắc duyệt (`inUse`) không xóa được (409, `ORGANIZATION_IN_USE`) và không đổi được loại, chỉ ngừng hoạt động để giữ lịch sử phiếu. Không ngừng được đơn vị cơ sở vật chất cuối cùng đang hoạt động, vì đây là bước duyệt cuối của mọi phiếu, cũng như đơn vị đang nhận một quy tắc duyệt đang bật. Đơn vị ngừng hoạt động không còn trong `GET /organizations`. Mỗi thay đổi ghi nhật ký với `entityType = organization`. Các thao tác ghi đơn vị chạy trong một giao dịch giữ khóa chung, nên hai quản trị viên thao tác cùng lúc không tạo được hai đơn vị trùng tên hay ngừng hết đơn vị cơ sở vật chất.
 
 Quyền nhập và quản lý lịch học chính khóa (BR-12) dành cho ADMIN và APPROVER thuộc đơn vị đang hoạt động và bật `managesSchedule`; ngừng hoạt động đơn vị là thu hồi quyền này. Migration `20261209020000_don_vi_quan_ly_lich` và seed bật cờ này cho Phòng Đào tạo, nên đổi tên đơn vị không làm mất quyền.
+
+## Gửi mật khẩu tạm qua email
+
+Khi quản trị viên cấp tài khoản hoặc đặt lại mật khẩu, máy chủ gửi ngay một thư tới email của người dùng gồm email đăng nhập, mật khẩu tạm, đường dẫn trang đăng nhập (khi có `APP_URL` hoặc `RENDER_EXTERNAL_URL`) và lời nhắc đổi mật khẩu ở lần đăng nhập đầu. Thư gửi trực tiếp, không đi qua bảng thông báo, nên mật khẩu tạm không được lưu ở đâu ngoài bản băm của tài khoản. Máy chủ chưa cấu hình `SMTP_URL`, máy chủ thư báo lỗi hoặc quá 10 giây chưa gửi xong thì tài khoản vẫn được tạo, `emailSent` là `false` và giao diện nhắc quản trị viên tự chuyển mật khẩu tạm. Sau khi đăng nhập bằng mật khẩu tạm, người dùng đổi mật khẩu theo luồng `mustChangePassword` như cũ.

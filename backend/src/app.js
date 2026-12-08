@@ -31,7 +31,7 @@ const { createRoomService } = require('./services/roomService');
 
 // db được truyền vào để kiểm thử được lớp HTTP mà không cần cơ sở dữ liệu thật.
 // storage lưu tệp đính kèm, clock cho phép kiểm thử cố định thời gian hiện tại.
-function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcryptRounds, limiter, allowRegistration, storage = createDiskStorage(process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads')), clock }) {
+function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcryptRounds, limiter, allowRegistration, mailer, appUrl, mailTimeoutMs, storage = createDiskStorage(process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads')), clock }) {
   const app = express();
   app.use(express.json());
   const guards = createGuards({ db, jwtSecret });
@@ -45,7 +45,7 @@ function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcrypt
     }
   });
 
-  app.use('/api', authRoutes({ db, jwtSecret, bcryptRounds, limiter, allowRegistration }));
+  app.use('/api', authRoutes({ db, jwtSecret, bcryptRounds, limiter, allowRegistration, mailer, appUrl, mailTimeoutMs }));
   // /rooms/available phải đứng trước /rooms/:id.
   const availability = createAvailabilityService(db);
   app.use('/api', availabilityRoutes({ service: availability, guards }));
