@@ -5,7 +5,13 @@ export const theme = {
     colorInfo: '#1F2251',
     colorTextBase: '#171414',
     colorTextHeading: '#101129',
-    colorTextSecondary: '#797A97',
+    // Chữ phụ, chú thích và chữ gợi ý đạt tương phản 4.5:1 trên nền trắng (WCAG AA).
+    colorTextSecondary: '#63647F',
+    colorTextDescription: '#63647F',
+    colorTextTertiary: '#63647F',
+    colorTextPlaceholder: '#707084',
+    // Đỏ của nút nguy hiểm và thông báo lỗi đậm hơn mặc định để chữ đỏ trên nền trắng đủ tương phản.
+    colorError: '#CF1322',
     colorBorder: '#C8CFEF',
     borderRadius: 8,
     fontFamily: "'Plus Jakarta Sans', 'Segoe UI', sans-serif",

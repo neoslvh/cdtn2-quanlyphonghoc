@@ -81,7 +81,7 @@ export default function AdminOrganizations() {
               { title: 'Loại', dataIndex: 'type', width: 190, render: (v) => ORG_TYPE[v] || v },
               { title: 'Trạng thái', dataIndex: 'active', width: 150, render: (v) => (v ? <Tag color="green">Hoạt động</Tag> : <Tag>Ngừng hoạt động</Tag>) },
               {
-                title: '',
+                title: 'Thao tác',
                 width: 230,
                 render: (_, o) => (
                   <Space size={0} wrap>

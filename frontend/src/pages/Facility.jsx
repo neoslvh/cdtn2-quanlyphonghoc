@@ -93,7 +93,7 @@ function HandoverTab({ canAct }) {
           { title: 'Người đề xuất', dataIndex: 'requesterName', width: 160 },
           { title: 'Bàn giao', width: 210, render: (_, r) => handoverState(r) },
           {
-            title: '',
+            title: 'Thao tác',
             width: 120,
             render: (_, r) => {
               if (!canAct) return null;
@@ -138,7 +138,7 @@ function IncidentTab({ canAct }) {
           { title: 'Người báo', dataIndex: 'reporterName', width: 150, render: (v, i) => <>{v}<br /><small>{i.request.code}</small></> },
           { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (v) => <Tag color={INCIDENT_STATUS[v]?.[0]}>{INCIDENT_STATUS[v]?.[1] || v}</Tag> },
           {
-            title: '',
+            title: 'Thao tác',
             width: 150,
             render: (_, i) => {
               if (!canAct) return null;
