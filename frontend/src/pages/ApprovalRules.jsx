@@ -156,7 +156,7 @@ export default function ApprovalRules() {
               { title: 'Điều kiện', dataIndex: 'condition', width: 150, render: describe },
               { title: 'Đơn vị xử lý', dataIndex: ['targetOrg', 'name'], width: 170 },
               { title: 'Bật', dataIndex: 'active', width: 70, render: (v, rule) => <Switch size="small" checked={v} onChange={(on) => toggle(rule, on)} aria-label={`Bật quy tắc ${rule.code}`} /> },
-              { title: '', width: 70, render: (_, rule) => <Button type="link" size="small" onClick={() => open(rule)}>Sửa</Button> },
+              { title: 'Thao tác', width: 70, render: (_, rule) => <Button type="link" size="small" onClick={() => open(rule)}>Sửa</Button> },
             ]}
           />
           <p className="note">Theo SRS: 07:00 đến 18:00 chuyển Phòng Đào tạo, sau 18:00 chuyển Trung tâm Hỗ trợ Sinh viên, từ 200 người cần Ban Giám hiệu phê duyệt. Phòng Quản trị cơ sở vật chất luôn là bước cuối để bố trí phòng. Khung giờ xét theo giờ kết thúc của hoạt động; phiếu đã gửi giữ nguyên chuỗi duyệt khi quy tắc thay đổi.</p>

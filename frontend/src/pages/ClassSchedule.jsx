@@ -235,9 +235,9 @@ function SessionList({ reloadKey }) {
     <div className="panel" style={{ marginTop: 16 }}>
       <h2>Bước 3. Tra cứu các buổi học</h2>
       <div className="form-row">
-        <Select allowClear showSearch size="large" placeholder="Tất cả phòng" style={{ minWidth: 180 }} value={filter.roomCode} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, roomCode: v })); }} options={rooms.map((r) => ({ value: r.code, label: r.code }))} />
-        <DatePicker.RangePicker size="large" format="DD/MM/YYYY" value={filter.range} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, range: v || undefined })); }} />
-        <Select allowClear size="large" placeholder="Mọi trạng thái" style={{ minWidth: 170 }} value={filter.status} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, status: v })); }} options={Object.entries(SESSION_STATUS).map(([value, [, label]]) => ({ value, label }))} />
+        <Select allowClear showSearch size="large" aria-label="Lọc theo phòng" placeholder="Tất cả phòng" style={{ minWidth: 180 }} value={filter.roomCode} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, roomCode: v })); }} options={rooms.map((r) => ({ value: r.code, label: r.code }))} />
+        <DatePicker.RangePicker size="large" format="DD/MM/YYYY" aria-label="Khoảng ngày" value={filter.range} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, range: v || undefined })); }} />
+        <Select allowClear size="large" aria-label="Lọc theo trạng thái" placeholder="Mọi trạng thái" style={{ minWidth: 170 }} value={filter.status} onChange={(v) => { setPage(1); setFilter((f) => ({ ...f, status: v })); }} options={Object.entries(SESSION_STATUS).map(([value, [, label]]) => ({ value, label }))} />
       </div>
       <Table
         rowKey="id"
@@ -254,7 +254,7 @@ function SessionList({ reloadKey }) {
           { title: 'Thời gian', width: 220, render: (_, s) => `${fmt(s.startAt)} đến ${dayjs(s.endAt).format('HH:mm')}` },
           { title: 'Trạng thái', dataIndex: 'status', width: 130, render: (v) => <Tag color={SESSION_STATUS[v][0]}>{SESSION_STATUS[v][1]}</Tag> },
           {
-            title: '',
+            title: 'Thao tác',
             width: 150,
             render: (_, s) =>
               s.status === 'ACTIVE' ? (

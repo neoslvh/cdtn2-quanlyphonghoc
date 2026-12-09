@@ -59,10 +59,10 @@ function createLoginLimiter({ max = 5, windowMs = 15 * 60 * 1000 } = {}) {
   };
 }
 
-// Băm của một chuỗi ngẫu nhiên, chỉ dùng để so khớp giả khi email không tồn tại.
 // Mật khẩu tạm (cấp mới hoặc đặt lại) chỉ dùng được trong 72 giờ, đủ cho người nhận qua cuối tuần.
 const TEMP_PASSWORD_TTL_MS = 72 * 60 * 60 * 1000;
 
+// Băm của một chuỗi ngẫu nhiên, chỉ dùng để so khớp giả khi email không tồn tại.
 const DUMMY_HASH = bcrypt.hashSync('khong-ton-tai-' + Math.random(), 10);
 
 function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLimiter(), allowRegistration = false, mailer = null, appUrl, mailTimeoutMs = 10000 }) {
@@ -173,7 +173,9 @@ function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLim
       }
       if (user.status === 'PENDING') throw new ApiError(403, 'ACCOUNT_PENDING', 'Tài khoản đang chờ quản trị viên duyệt.');
       if (user.status !== 'ACTIVE') throw new ApiError(403, 'ACCOUNT_LOCKED', 'Tài khoản đã bị khóa.');
-      if (user.mustChangePassword && user.passwordChangedAt && Date.now() - new Date(user.passwordChangedAt) > TEMP_PASSWORD_TTL_MS) {
+      // Tài khoản cấp trước khi có hạn 72 giờ chưa có passwordChangedAt nên tính từ lúc tạo.
+      const issuedAt = user.passwordChangedAt || user.createdAt;
+      if (user.mustChangePassword && issuedAt && Date.now() - new Date(issuedAt) > TEMP_PASSWORD_TTL_MS) {
         throw new ApiError(403, 'TEMP_PASSWORD_EXPIRED', 'Mật khẩu tạm đã hết hạn sau 72 giờ, liên hệ quản trị viên để đặt lại mật khẩu.');
       }
       limiter.reset(key);

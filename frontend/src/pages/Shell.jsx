@@ -39,8 +39,8 @@ export default function Shell() {
               <b>{user.fullName}</b>
               <small>{ROLE_LABEL[user.role]}</small>
             </div>
-            <NavLink to="/notifications" className="app-user-link" aria-label={unread ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'}>
-              <Badge count={unread} overflowCount={99} size="small" offset={[8, -2]}>Thông báo</Badge>
+            <NavLink to="/notifications" className="app-user-link" aria-label={unread ? `Thông báo ${unread} chưa đọc` : 'Thông báo'}>
+              <Badge count={unread} overflowCount={99} size="small" offset={[8, -2]}>{'Thông báo '}</Badge>
             </NavLink>
             <NavLink to="/change-password" className="app-user-link">Đổi mật khẩu</NavLink>
             <Button onClick={logout}>Đăng xuất</Button>
@@ -51,7 +51,7 @@ export default function Shell() {
         </nav>
       </header>
       {USE_MOCK && <div className="mock-banner">Đang dùng dữ liệu chạy thử cho các chức năng chưa có API. Dữ liệu sẽ mất khi tải lại trang.</div>}
-      <Outlet />
+      <main><Outlet /></main>
     </>
   );
 }
