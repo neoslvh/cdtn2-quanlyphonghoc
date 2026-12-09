@@ -25,7 +25,7 @@ Tài liệu này bổ sung cho SRS (FR-01, FR-02, US-17) và ERD v4.1, ghi lại
 
 Mật khẩu có từ 8 ký tự, tối đa 72 byte (bcrypt chỉ đọc 72 byte đầu, ký tự có dấu chiếm nhiều byte), gồm cả chữ và số. Mật khẩu tạm gồm 12 ký tự, sinh ngẫu nhiên bằng bộ sinh số mật mã.
 
-Tài khoản do ADMIN cấp hoặc đặt lại mật khẩu có `mustChangePassword = true`. Khi đó mọi endpoint trừ `/auth/me`, `/auth/logout`, `/auth/change-password` trả 403 với mã `PASSWORD_CHANGE_REQUIRED`.
+Tài khoản do ADMIN cấp hoặc đặt lại mật khẩu có `mustChangePassword = true`. Khi đó mọi endpoint trừ `/auth/me`, `/auth/logout`, `/auth/change-password` trả 403 với mã `PASSWORD_CHANGE_REQUIRED`. Mật khẩu tạm chỉ dùng được trong 72 giờ kể từ lúc cấp hoặc đặt lại: quá hạn thì đăng nhập đúng mật khẩu tạm vẫn bị từ chối với 403 `TEMP_PASSWORD_EXPIRED`, người dùng nhờ quản trị viên đặt lại mật khẩu.
 
 Đăng nhập sai 5 lần theo cùng một email trong 15 phút thì bị khóa tạm (429, `TOO_MANY_ATTEMPTS`). Đổi mật khẩu dùng cùng giới hạn cho việc nhập sai mật khẩu hiện tại. Bộ đếm nằm trong bộ nhớ tiến trình nên mất khi khởi động lại và không dùng chung giữa nhiều tiến trình. Hệ quả cần biết: người ngoài có thể cố ý nhập sai để khóa tạm một email.
 
@@ -48,4 +48,4 @@ Quyền nhập và quản lý lịch học chính khóa (BR-12) dành cho ADMIN 
 
 ## Gửi mật khẩu tạm qua email
 
-Khi quản trị viên cấp tài khoản hoặc đặt lại mật khẩu, máy chủ gửi ngay một thư tới email của người dùng gồm email đăng nhập, mật khẩu tạm, đường dẫn trang đăng nhập (khi có `APP_URL` hoặc `RENDER_EXTERNAL_URL`) và lời nhắc đổi mật khẩu ở lần đăng nhập đầu. Thư gửi trực tiếp, không đi qua bảng thông báo, nên mật khẩu tạm không được lưu ở đâu ngoài bản băm của tài khoản. Máy chủ chưa cấu hình `SMTP_URL`, máy chủ thư báo lỗi hoặc quá 10 giây chưa gửi xong thì tài khoản vẫn được tạo, `emailSent` là `false` và giao diện nhắc quản trị viên tự chuyển mật khẩu tạm. Sau khi đăng nhập bằng mật khẩu tạm, người dùng đổi mật khẩu theo luồng `mustChangePassword` như cũ.
+Khi quản trị viên cấp tài khoản hoặc đặt lại mật khẩu, máy chủ gửi ngay một thư tới email của người dùng gồm email đăng nhập, mật khẩu tạm, đường dẫn trang đăng nhập (khi có `APP_URL` hoặc `RENDER_EXTERNAL_URL`) và lời nhắc đổi mật khẩu ở lần đăng nhập đầu. Thư gửi trực tiếp, không đi qua bảng thông báo, nên mật khẩu tạm không được lưu ở đâu ngoài bản băm của tài khoản. Máy chủ chưa cấu hình `SMTP_URL`, máy chủ thư báo lỗi hoặc quá 10 giây chưa gửi xong (kết nối thư tự đóng sau 5 giây không kết nối được và 8 giây không có phản hồi, nên thư không đến muộn sau khi API đã trả lời) thì tài khoản vẫn được tạo, `emailSent` là `false` và giao diện nhắc quản trị viên tự chuyển mật khẩu tạm. Sau khi đăng nhập bằng mật khẩu tạm, người dùng đổi mật khẩu theo luồng `mustChangePassword` như cũ.

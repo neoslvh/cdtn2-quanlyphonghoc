@@ -124,6 +124,22 @@ test('admin đặt lại mật khẩu: mật khẩu cũ mất hiệu lực, ngư
   expect((await login('u@vlu.edu.vn', res.body.temporaryPassword)).body.user.mustChangePassword).toBe(true);
 });
 
+test('mật khẩu tạm hết hạn sau 72 giờ; đã đổi mật khẩu thì không còn hạn', async () => {
+  const { app, db, token, login } = await setup();
+  const res = await request(app).post('/api/users').set(bearer(token)).send(newUser);
+  const u = db.users.find((x) => x.id === res.body.user.id);
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000);
+  u.passwordChangedAt = hoursAgo(71);
+  expect((await login('d@vlu.edu.vn', res.body.temporaryPassword)).status).toBe(200);
+  u.passwordChangedAt = hoursAgo(73);
+  const expired = await login('d@vlu.edu.vn', res.body.temporaryPassword);
+  expect(expired.status).toBe(403);
+  expect(expired.body.error.code).toBe('TEMP_PASSWORD_EXPIRED');
+  expect((await login('d@vlu.edu.vn', 'SaiMatKhau1')).status).toBe(401);
+  Object.assign(u, { mustChangePassword: false, passwordHash: await bcrypt.hash('Matkhau123', 4) });
+  expect((await login('d@vlu.edu.vn')).status).toBe(200);
+});
+
 test('admin tự đặt lại mật khẩu và sửa tên được, nhưng không tự khóa hoặc đổi vai trò mình', async () => {
   const { app, db, token } = await setup();
   const self = db.users[0].id;

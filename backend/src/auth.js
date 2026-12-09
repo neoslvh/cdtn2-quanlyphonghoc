@@ -60,6 +60,9 @@ function createLoginLimiter({ max = 5, windowMs = 15 * 60 * 1000 } = {}) {
 }
 
 // Băm của một chuỗi ngẫu nhiên, chỉ dùng để so khớp giả khi email không tồn tại.
+// Mật khẩu tạm (cấp mới hoặc đặt lại) chỉ dùng được trong 72 giờ, đủ cho người nhận qua cuối tuần.
+const TEMP_PASSWORD_TTL_MS = 72 * 60 * 60 * 1000;
+
 const DUMMY_HASH = bcrypt.hashSync('khong-ton-tai-' + Math.random(), 10);
 
 function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLimiter(), allowRegistration = false, mailer = null, appUrl, mailTimeoutMs = 10000 }) {
@@ -83,7 +86,7 @@ function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLim
       `Mật khẩu tạm: ${password}`,
       ...(appUrl ? [`Đăng nhập tại: ${appUrl.replace(/\/$/, '')}/login`] : []),
       '',
-      'Lần đăng nhập đầu, hệ thống sẽ yêu cầu bạn đổi mật khẩu. Không chia sẻ mật khẩu tạm cho người khác.',
+      'Mật khẩu tạm dùng được trong 72 giờ. Lần đăng nhập đầu, hệ thống sẽ yêu cầu bạn đổi mật khẩu. Không chia sẻ mật khẩu tạm cho người khác.',
     ];
     let timer;
     try {
@@ -170,6 +173,9 @@ function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLim
       }
       if (user.status === 'PENDING') throw new ApiError(403, 'ACCOUNT_PENDING', 'Tài khoản đang chờ quản trị viên duyệt.');
       if (user.status !== 'ACTIVE') throw new ApiError(403, 'ACCOUNT_LOCKED', 'Tài khoản đã bị khóa.');
+      if (user.mustChangePassword && user.passwordChangedAt && Date.now() - new Date(user.passwordChangedAt) > TEMP_PASSWORD_TTL_MS) {
+        throw new ApiError(403, 'TEMP_PASSWORD_EXPIRED', 'Mật khẩu tạm đã hết hạn sau 72 giờ, liên hệ quản trị viên để đặt lại mật khẩu.');
+      }
       limiter.reset(key);
       res.json({ token: signToken(user), user: toUser(user) });
     } catch (err) {
@@ -241,6 +247,7 @@ function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLim
         role,
         status: 'ACTIVE',
         mustChangePassword: true,
+        passwordChangedAt: new Date(),
       });
       const emailSent = await mailPassword(user, temporaryPassword, false);
       res.status(201).json({ user: toUser({ ...user, organization: org }), temporaryPassword, emailSent });
