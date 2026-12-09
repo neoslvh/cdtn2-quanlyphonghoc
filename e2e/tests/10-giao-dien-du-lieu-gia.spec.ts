@@ -42,14 +42,14 @@ test.describe('E2E-13 giao diện trên dữ liệu giả (Plan 3)', () => {
     await expect(rows(page)).toHaveCount(3);
     await expect(rows(page).filter({ hasText: 'BGH_TU_200' })).toContainText('từ 200 người');
     await page.getByRole('button', { name: 'Thêm quy tắc' }).click();
-    await page.getByRole('button', { name: 'Lưu' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Lưu' }).click();
     await expect(page.getByText('Nhập mã quy tắc')).toBeVisible();
     await page.getByPlaceholder('BGH_TU_200').fill('CUOI_TUAN');
     await page.getByPlaceholder('Từ 200 người cần Ban Giám hiệu phê duyệt').fill('Cuối tuần cần Phòng Đào tạo');
     await page.locator('.ant-modal .ant-select').filter({ hasText: 'Chọn đơn vị' }).click();
     await page.locator('.ant-select-item-option').filter({ hasText: 'Phòng Đào tạo' }).click();
     await page.getByRole('spinbutton', { name: 'Từ số người' }).fill('50');
-    await page.getByRole('button', { name: 'Lưu' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Lưu' }).click();
     await expect(page.getByText('Đã thêm quy tắc')).toBeVisible();
     await expect(rows(page)).toHaveCount(4);
     await page.getByRole('switch', { name: 'Bật quy tắc CUOI_TUAN' }).click();
