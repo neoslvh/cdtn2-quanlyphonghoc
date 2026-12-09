@@ -1,12 +1,13 @@
 # Khai báo sử dụng công cụ AI
 
-Nhóm sử dụng Claude (Anthropic) thông qua Claude Code trong quá trình làm Sprint 2 của đồ án.
+Nhóm sử dụng Claude (Anthropic) thông qua Claude Code trong quá trình làm đồ án, từ Sprint 2 đến Sprint 5.
 
 ## 1. Công cụ được dùng để làm gì
 
-- Viết mã nguồn backend (API, kiểm tra dữ liệu, giao dịch cơ sở dữ liệu), giao diện và bộ kiểm thử theo thiết kế đã chốt (SRS 1.4, API Contract 1.0, ERD 4.1, wireframe 2.0).
+- Viết mã nguồn backend (API, kiểm tra dữ liệu, giao dịch cơ sở dữ liệu), giao diện và bộ kiểm thử theo thiết kế đã chốt (SRS 1.4, API Contract 1.0, ERD 4.1, wireframe 2.0), sau đó chỉnh theo SRS 1.5 và 1.6.
 - Viết kịch bản kiểm thử Playwright, test plan, test report, bug log.
-- Review mã tự động trên mỗi pull request vào `staging` bằng GitHub Action (workflow `claude-review.yml`). Review chỉ nhận xét và gắn nhãn BLOCKED, SUGGEST hoặc OK, và không tự sửa mã.
+- Đối chiếu SRS, API Contract và hồ sơ thiết kế với mã nguồn, quét giao diện và kiểm tra trợ năng bằng Chrome DevTools (Lighthouse).
+- Review mã tự động trên mỗi pull request vào `staging` bằng GitHub Action (workflow `claude-review.yml`). Review nhận xét và gắn nhãn BLOCKED, SUGGEST hoặc OK, không tự sửa mã; PR không có BLOCKED và CI đạt thì workflow gộp vào `staging`, gợi ý SUGGEST được sửa ở PR kế tiếp.
 
 ## 2. Phần do nhóm quyết định
 
