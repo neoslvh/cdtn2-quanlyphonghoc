@@ -8,7 +8,6 @@ export const REQUEST_STATUS = {
   APPROVED: ['green', 'Đã duyệt'],
   REJECTED: ['red', 'Từ chối'],
   CANCELLED: ['default', 'Đã hủy'],
-  EXPIRED: ['default', 'Hết hạn'],
 };
 export const SESSION_STATUS = {
   ACTIVE: ['green', 'Đang hiệu lực'],
@@ -26,7 +25,8 @@ export const AUDIT_ACTION = {
   REQUEST_APPROVED: 'Duyệt xong yêu cầu',
   REQUEST_REJECTED: 'Từ chối yêu cầu',
   REQUEST_CANCELLED_BY_SCHEDULE: 'Hủy yêu cầu do trùng lịch học chính khóa',
-  REQUEST_EXPIRED: 'Yêu cầu hết hạn do chưa duyệt kịp',
+  REQUEST_EXPIRED: 'Yêu cầu hết hạn do chưa duyệt kịp (dữ liệu cũ)',
+  REQUEST_AUTO_CANCELLED: 'Hệ thống tự hủy yêu cầu quá giờ chưa duyệt xong',
   REQUEST_CHECKED_IN: 'Check-in tại phòng',
   INCIDENT_REPORTED: 'Báo hỏng thiết bị',
   REQUEST_HANDED_OVER: 'Bàn giao phòng',
@@ -35,6 +35,9 @@ export const AUDIT_ACTION = {
   EQUIPMENT_UPDATED: 'Sửa thiết bị',
   APPROVAL_RULE_CREATED: 'Thêm quy tắc duyệt',
   APPROVAL_RULE_UPDATED: 'Sửa quy tắc duyệt',
+  ORGANIZATION_CREATED: 'Thêm đơn vị',
+  ORGANIZATION_UPDATED: 'Sửa đơn vị',
+  ORGANIZATION_DELETED: 'Xóa đơn vị',
   ROOM_CREATED: 'Thêm phòng',
   ROOM_UPDATED: 'Sửa phòng',
   SCHEDULE_IMPORT_PREVIEWED: 'Xem trước thời khóa biểu nhập',
@@ -43,13 +46,15 @@ export const AUDIT_ACTION = {
   CLASS_SESSION_UPDATED: 'Sửa buổi học',
   CLASS_SESSION_CANCELLED: 'Hủy buổi học',
 };
-export const AUDIT_ENTITY = { usage_request: 'Yêu cầu', room: 'Phòng', import_batch: 'Lần nhập thời khóa biểu', class_schedule: 'Buổi học', incident_report: 'Báo hỏng', equipment: 'Thiết bị', approval_rule: 'Quy tắc duyệt' };
+export const AUDIT_ENTITY = { usage_request: 'Yêu cầu', room: 'Phòng', import_batch: 'Lần nhập thời khóa biểu', class_schedule: 'Buổi học', incident_report: 'Báo hỏng', equipment: 'Thiết bị', approval_rule: 'Quy tắc duyệt', organization: 'Đơn vị' };
 // Cột của tệp thời khóa biểu mẫu, đúng thứ tự trong API Contract mục 1.5.5.
 export const SCHEDULE_COLUMNS = ['Học kỳ', 'Mã môn', 'Tên môn', 'Lớp', 'Thứ', 'Tiết bắt đầu', 'Số tiết', 'Mã phòng', 'Từ ngày', 'Đến ngày'];
 // Nhân viên cơ sở vật chất và quản trị viên quản lý phòng, thiết bị (API Contract mục 1.3).
+// Người duyệt bước của đơn vị mình: APPROVER, và nhân viên cơ sở vật chất cho bước của Phòng Quản trị cơ sở vật chất.
+export const canApprove = (u) => ['APPROVER', 'FACILITY_STAFF'].includes(u.role);
 export const canManageRooms = (u) => ['FACILITY_STAFF', 'ADMIN'].includes(u.role);
-// Chỉ Phòng Đào tạo và quản trị viên được nhập lịch học chính khóa (BR-12). Đây chỉ để ẩn menu, quyền thật do máy chủ kiểm tra khi có API.
-export const canManageSchedule = (u) => u.role === 'ADMIN' || (u.role === 'APPROVER' && u.organization?.name === 'Phòng Đào tạo');
+// Quản trị viên và người duyệt thuộc đơn vị bật "Quản lý lịch học" (mặc định Phòng Đào tạo) được nhập lịch học chính khóa (BR-12). Đây chỉ để ẩn menu, quyền thật do máy chủ kiểm tra.
+export const canManageSchedule = (u) => u.role === 'ADMIN' || (u.role === 'APPROVER' && Boolean(u.organization?.managesSchedule));
 // Thiết bị (FR-04): loại thiết bị là tài sản gắn với phòng, khớp EQUIPMENT_TYPES của backend.
 export const EQUIPMENT_TYPE = { PROJECTOR: 'Máy chiếu', MICROPHONE: 'Micro', AUDIO: 'Âm thanh', AIR_CONDITIONER: 'Máy lạnh' };
 export const EQUIPMENT_STATUS = { GOOD: ['green', 'Tốt'], BROKEN: ['red', 'Hỏng'], MAINTENANCE: ['orange', 'Đang bảo trì'] };

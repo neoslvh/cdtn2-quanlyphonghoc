@@ -96,3 +96,29 @@ describe('cảnh báo khoảng giờ chưa có quy tắc (FR-16)', () => {
     expect((await list()).body.uncovered).toEqual([{ from: '18:00', to: '21:30' }]);
   });
 });
+
+describe('BR-02: quản trị viên đổi số ngày làm việc phải gửi trước', () => {
+  test('mặc định 3; đổi thành 10 thì phiếu gửi trước 5 ngày làm việc bị chặn với thông báo theo giá trị mới; có nhật ký', async () => {
+    const ctx = setup();
+    const get = () => request(ctx.app).get('/api/settings').set(ctx.admin.auth);
+    expect((await get()).body).toEqual({ leadWorkdays: 3 });
+    expect(await chainOf(ctx, 8, 10)).toEqual(['Phòng Đào tạo', 'Phòng Quản trị cơ sở vật chất']);
+    const res = await request(ctx.app).patch('/api/settings').set(ctx.admin.auth).send({ leadWorkdays: 10 });
+    expect([res.status, res.body]).toEqual([200, { leadWorkdays: 10 }]);
+    expect((await get()).body.leadWorkdays).toBe(10);
+    expect(await chainOf(ctx, 13, 15)).toMatchObject({ code: 'LEAD_TIME_VIOLATION', message: 'Phải gửi yêu cầu trước giờ sử dụng ít nhất 10 ngày làm việc.' });
+    expect(ctx.db.audit.find((a) => a.action === 'SETTING_UPDATED')).toMatchObject({ userId: ctx.admin.user.id, entityType: 'system_setting', before: { leadWorkdays: 3 }, after: { leadWorkdays: 10 } });
+  });
+
+  test('giá trị phải là số nguyên 0 đến 30; vai trò khác quản trị viên bị chặn', async () => {
+    const ctx = setup();
+    for (const bad of [-1, 31, 2.5, '5', null]) {
+      const res = await request(ctx.app).patch('/api/settings').set(ctx.admin.auth).send({ leadWorkdays: bad });
+      expect([res.status, res.body.error.details[0].field]).toEqual([400, 'leadWorkdays']);
+    }
+    for (const who of [ctx.requester, ctx.staff]) {
+      expect((await request(ctx.app).get('/api/settings').set(who.auth)).status).toBe(403);
+      expect((await request(ctx.app).patch('/api/settings').set(who.auth).send({ leadWorkdays: 5 })).status).toBe(403);
+    }
+  });
+});

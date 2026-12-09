@@ -17,7 +17,7 @@ const toUser = (u) => ({
   role: u.role,
   status: u.status,
   mustChangePassword: Boolean(u.mustChangePassword),
-  organization: u.organization && { id: u.organization.id, name: u.organization.name, type: u.organization.type },
+  organization: u.organization && { id: u.organization.id, name: u.organization.name, type: u.organization.type, managesSchedule: Boolean(u.organization.managesSchedule) },
 });
 
 const validFullName = (v) => typeof v === 'string' && v.trim().length >= 2 && v.trim().length <= 150;
@@ -60,11 +60,52 @@ function createLoginLimiter({ max = 5, windowMs = 15 * 60 * 1000 } = {}) {
 }
 
 // Băm của một chuỗi ngẫu nhiên, chỉ dùng để so khớp giả khi email không tồn tại.
+// Mật khẩu tạm (cấp mới hoặc đặt lại) chỉ dùng được trong 72 giờ, đủ cho người nhận qua cuối tuần.
+const TEMP_PASSWORD_TTL_MS = 72 * 60 * 60 * 1000;
+
 const DUMMY_HASH = bcrypt.hashSync('khong-ton-tai-' + Math.random(), 10);
 
-function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLimiter(), allowRegistration = false }) {
+function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLimiter(), allowRegistration = false, mailer = null, appUrl, mailTimeoutMs = 10000 }) {
   const router = Router();
   const hash = (p) => bcrypt.hash(p, bcryptRounds);
+
+  /**
+   * Gửi mật khẩu tạm qua email ngay lúc cấp hoặc đặt lại, không lưu mật khẩu ở đâu khác. Trả true nếu gửi được.
+   * Chưa cấu hình thư, gửi lỗi hoặc quá mailTimeoutMs thì trả false để quản trị viên tự chuyển mật khẩu; tài khoản vẫn giữ.
+   */
+  async function mailPassword(user, password, reset) {
+    if (!mailer) return false;
+    const lines = [
+      `Chào ${user.fullName},`,
+      '',
+      reset
+        ? 'Quản trị viên đã đặt lại mật khẩu tài khoản của bạn trên Hệ thống quản lý phòng học và thiết bị, Trường Đại học Văn Lang.'
+        : 'Quản trị viên đã cấp tài khoản cho bạn trên Hệ thống quản lý phòng học và thiết bị, Trường Đại học Văn Lang.',
+      '',
+      `Email đăng nhập: ${user.email}`,
+      `Mật khẩu tạm: ${password}`,
+      ...(appUrl ? [`Đăng nhập tại: ${appUrl.replace(/\/$/, '')}/login`] : []),
+      '',
+      'Mật khẩu tạm dùng được trong 72 giờ. Lần đăng nhập đầu, hệ thống sẽ yêu cầu bạn đổi mật khẩu. Không chia sẻ mật khẩu tạm cho người khác.',
+    ];
+    let timer;
+    try {
+      await Promise.race([
+        mailer.send({
+          to: user.email,
+          subject: reset ? 'Đặt lại mật khẩu Hệ thống quản lý phòng học' : 'Tài khoản Hệ thống quản lý phòng học',
+          text: lines.join('\n'),
+        }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('quá thời gian chờ máy chủ thư')), mailTimeoutMs); }),
+      ]);
+      return true;
+    } catch (err) {
+      console.error(`Gửi email mật khẩu tạm cho tài khoản ${user.id} lỗi:`, err.message);
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const signToken = (u) => jwt.sign({ sub: u.id, role: u.role, org: u.organizationId }, jwtSecret, { expiresIn: TOKEN_TTL });
 
   const { requireAuth, requireAuthAny, requireRole } = createGuards({ db, jwtSecret });
@@ -132,6 +173,9 @@ function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLim
       }
       if (user.status === 'PENDING') throw new ApiError(403, 'ACCOUNT_PENDING', 'Tài khoản đang chờ quản trị viên duyệt.');
       if (user.status !== 'ACTIVE') throw new ApiError(403, 'ACCOUNT_LOCKED', 'Tài khoản đã bị khóa.');
+      if (user.mustChangePassword && user.passwordChangedAt && Date.now() - new Date(user.passwordChangedAt) > TEMP_PASSWORD_TTL_MS) {
+        throw new ApiError(403, 'TEMP_PASSWORD_EXPIRED', 'Mật khẩu tạm đã hết hạn sau 72 giờ, liên hệ quản trị viên để đặt lại mật khẩu.');
+      }
       limiter.reset(key);
       res.json({ token: signToken(user), user: toUser(user) });
     } catch (err) {
@@ -203,8 +247,10 @@ function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLim
         role,
         status: 'ACTIVE',
         mustChangePassword: true,
+        passwordChangedAt: new Date(),
       });
-      res.status(201).json({ user: toUser({ ...user, organization: org }), temporaryPassword });
+      const emailSent = await mailPassword(user, temporaryPassword, false);
+      res.status(201).json({ user: toUser({ ...user, organization: org }), temporaryPassword, emailSent });
     } catch (err) {
       next(err);
     }
@@ -232,7 +278,8 @@ function authRoutes({ db, jwtSecret, bcryptRounds = 10, limiter = createLoginLim
       }
       const user = await db.updateUser(req.params.id, data);
       if (!user) throw new ApiError(404, 'NOT_FOUND', 'Không tìm thấy tài khoản.');
-      res.json({ user: toUser(user), ...(temporaryPassword && { temporaryPassword }) });
+      const emailSent = temporaryPassword ? await mailPassword(user, temporaryPassword, true) : undefined;
+      res.json({ user: toUser(user), ...(temporaryPassword && { temporaryPassword, emailSent }) });
     } catch (err) {
       next(err);
     }

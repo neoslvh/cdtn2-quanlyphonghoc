@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, loginAs, pickRange, stamp, workdaysAhead } from './support';
+import { ACCOUNTS, dmy, loginAs, pickRange, pickTime, stamp, workdaysAhead } from './support';
 
 // FR-06, FR-07, FR-08: tra cứu phòng trống, lập phiếu, gửi và các lỗi nghiệp vụ hiện đúng trên giao diện.
 test.describe('E2E-03 tra cứu phòng trống (PB-06)', () => {
@@ -9,7 +9,7 @@ test.describe('E2E-03 tra cứu phòng trống (PB-06)', () => {
     await pickRange(page, stamp(d, 8), stamp(d, 10));
     await page.getByPlaceholder('80').fill('100');
     await page.getByRole('button', { name: 'Tìm phòng' }).click();
-    await expect(page.getByRole('heading', { name: /Phòng gợi ý/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Phòng còn trống/ })).toBeVisible();
     const rows = page.locator('.ant-table-tbody tr.ant-table-row');
     await expect(rows.first()).toBeVisible();
     // Với 100 người chỉ còn A.10.02 (100 chỗ) và các hội trường, phòng 80 chỗ và 45 chỗ bị loại.
@@ -19,29 +19,42 @@ test.describe('E2E-03 tra cứu phòng trống (PB-06)', () => {
     await expect(rows.first()).toContainText('Còn trống');
   });
 
-  test('lọc theo loại phòng Hội trường chỉ còn hai hội trường, thiếu số người thì báo lỗi dưới ô nhập', async ({ page, request }) => {
+  test('mở trang là thấy mọi phòng đang dùng được; loại phòng và từ khóa lọc ngay không cần chọn giờ', async ({ page, request }) => {
     await loginAs(page, request, ACCOUNTS.requester.email, '/rooms/search');
-    await page.getByRole('button', { name: 'Tìm phòng' }).click();
-    await expect(page.getByText('Chọn khung giờ sử dụng')).toBeVisible();
-    await expect(page.getByText('Nhập số người')).toBeVisible();
-    const d = workdaysAhead(30);
-    await pickRange(page, stamp(d, 8), stamp(d, 10));
-    await page.getByPlaceholder('80').fill('50');
+    await expect(page.getByRole('heading', { name: /Phòng đang dùng được \(\d+\)/ })).toBeVisible();
+    const rows = page.locator('.ant-table-tbody tr.ant-table-row');
+    await expect(rows).toHaveCount(10);
     await page.locator('.ant-form-item').filter({ hasText: 'Loại phòng' }).locator('.ant-select').click();
     await page.locator('.ant-select-item-option').filter({ hasText: 'Hội trường' }).click();
-    await page.getByRole('button', { name: 'Tìm phòng' }).click();
-    await expect(page.locator('.ant-table-tbody tr.ant-table-row')).toHaveCount(2);
+    // Dữ liệu mẫu có năm hội trường: Trịnh Công Sơn, N2T1, D.03.01, B.09.01 và C.03.01.
+    await expect(rows).toHaveCount(5);
+    await page.getByLabel('Mã hoặc tên phòng').fill('trịnh công');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('A.01.01');
   });
 
-  test('xóa lọc làm sạch form và kết quả', async ({ page, request }) => {
+  test('khung giờ gần nhất điền sẵn ngày giờ và chỉ còn phòng trống; giờ kết thúc tự đặt và không quá 21:30', async ({ page, request }) => {
+    await loginAs(page, request, ACCOUNTS.requester.email, '/rooms/search');
+    await page.getByRole('button', { name: 'Khung giờ gần nhất' }).click();
+    await expect(page.getByPlaceholder('Ngày sử dụng')).not.toHaveValue('');
+    await expect(page.getByRole('heading', { name: /Phòng còn trống \(\d+\)/ })).toBeVisible();
+    // Chọn giờ bắt đầu thì giờ kết thúc tự là 2 giờ sau, nhưng không vượt 21:30; danh sách giờ kết thúc dừng ở 21:30.
+    await pickTime(page, 'Giờ bắt đầu', '20:00');
+    const [, end] = await page.locator('.slot-picker .ant-select').all();
+    await expect(end).toContainText('21:30');
+    await page.getByRole('combobox', { name: 'Giờ kết thúc' }).click();
+    await page.keyboard.type('21:45');
+    await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option')).toHaveCount(0);
+  });
+
+  test('xóa lọc làm sạch form và quay về mọi phòng', async ({ page, request }) => {
     await loginAs(page, request, ACCOUNTS.requester.email, '/rooms/search');
     const d = workdaysAhead(30);
     await pickRange(page, stamp(d, 8), stamp(d, 10));
     await page.getByPlaceholder('80').fill('30');
-    await page.getByRole('button', { name: 'Tìm phòng' }).click();
-    await expect(page.locator('.ant-table-tbody tr.ant-table-row').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Phòng còn trống/ })).toBeVisible();
     await page.getByRole('button', { name: 'Xóa lọc' }).click();
-    await expect(page.getByRole('heading', { name: /Phòng gợi ý/ })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /Phòng đang dùng được/ })).toBeVisible();
     await expect(page.getByPlaceholder('80')).toHaveValue('');
   });
 });
@@ -51,14 +64,16 @@ test.describe('E2E-04 tạo và gửi yêu cầu (PB-07)', () => {
     await loginAs(page, request, ACCOUNTS.requester.email, '/rooms/search');
     const d = workdaysAhead(20);
     await pickRange(page, stamp(d, 14), stamp(d, 16));
-    await page.getByPlaceholder('80').fill('40');
+    // Từ 90 người kết quả vừa một trang, D.02.01 (90 chỗ) chắc chắn hiện.
+    await page.getByPlaceholder('80').fill('90');
     await page.getByRole('button', { name: 'Tìm phòng' }).click();
     const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: 'D.02.01' });
     await row.getByRole('button', { name: 'Chọn' }).click();
     await expect(page).toHaveURL(/\/requests\/new$/);
     // Phiếu được điền sẵn phòng, giờ và số người từ kết quả tra cứu.
     await expect(page.locator('.ant-select-content').filter({ hasText: 'D.02.01' })).toBeVisible();
-    await expect(page.locator('.ant-picker-range input').first()).toHaveValue(stamp(d, 14));
+    await expect(page.getByPlaceholder('Ngày sử dụng')).toHaveValue(dmy(d));
+    await expect(page.locator('.slot-picker .ant-select').first()).toContainText('14:00');
     await page.getByPlaceholder(/Sinh hoạt chuyên đề/).fill('Sinh hoạt chuyên đề kiểm thử tự động');
     // Chọn phòng thì form tự điền sẵn các loại thiết bị phòng đang có, người dùng chỉ chỉnh số lượng.
     await expect(page.locator('.ant-select-content').filter({ hasText: /Micro \(có \d+\)/ })).toBeVisible();
@@ -91,6 +106,8 @@ test.describe('E2E-04 tạo và gửi yêu cầu (PB-07)', () => {
     await page.getByRole('spinbutton').first().fill('220');
     await page.getByPlaceholder(/Sinh hoạt chuyên đề/).fill('Hội thảo lớn');
     await page.locator('.ant-select').filter({ hasText: 'Chọn phòng' }).click();
+    // Danh sách phòng dài nên gõ mã để lọc rồi mới chọn.
+    await page.keyboard.type('C.03.01');
     await page.locator('.ant-select-item-option').filter({ hasText: 'C.03.01' }).click();
     await page.getByRole('button', { name: 'Gửi đề xuất' }).click();
     await expect(page.getByText('Hoạt động từ 200 người trở lên cần đính kèm văn bản của Ban Giám hiệu.')).toBeVisible();
@@ -102,6 +119,8 @@ test.describe('E2E-04 tạo và gửi yêu cầu (PB-07)', () => {
     await pickRange(page, stamp(d, 8), stamp(d, 10));
     await page.getByPlaceholder(/Sinh hoạt chuyên đề/).fill('Quá sức chứa');
     await page.locator('.ant-select').filter({ hasText: 'Chọn phòng' }).click();
+    // Danh sách phòng dài nên gõ mã để lọc rồi mới chọn.
+    await page.keyboard.type('B.05.04');
     await page.locator('.ant-select-item-option').filter({ hasText: 'B.05.04' }).click();
     await page.getByRole('spinbutton').first().fill('90');
     await expect(page.getByText(/vượt sức chứa của phòng B\.05\.04/).first()).toBeVisible();

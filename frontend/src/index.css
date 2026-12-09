@@ -73,10 +73,13 @@ body { margin: 0; font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; colo
 .notice { border: 1px solid var(--vlu-line); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; background: #fff; }
 .notice-unread { border-left: 4px solid var(--vlu-red); background: #fffafa; }
 .notice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.notice-head b { color: var(--vlu-navy); }
+.notice-title { font-weight: 500; color: var(--vlu-gray); }
+.notice-unread .notice-title { font-weight: 600; color: var(--vlu-navy); }
 .notice-head small { margin-left: auto; color: var(--vlu-gray); }
-.notice p { margin: 6px 0 0; line-height: 1.5; }
-.notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 6px; font-size: 14px; }
+.notice p { margin: 4px 0 0; line-height: 1.55; font-size: 14px; font-weight: 400; color: #4b5563; }
+.notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 6px; font-size: 13.5px; }
+.notice-actions a, .notice-actions .ant-btn { font-weight: 400; }
+.notice-actions .ant-btn { padding: 0; height: auto; color: var(--vlu-gray); }
 .audit-diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .audit-diff pre { margin: 4px 0 0; padding: 10px 12px; background: #f6f7fb; border-radius: 8px; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
 .equip-grid { display: flex; flex-wrap: wrap; gap: 12px 28px; }
@@ -129,3 +132,14 @@ body { margin: 0; font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; colo
   .app-top-row { align-items: flex-start; }
   .app-band, .app-content { padding-left: 16px; padding-right: 16px; }
 }
+.upcoming-list { display: grid; gap: 10px; }
+.upcoming-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border: 1px solid var(--vlu-line); border-radius: 10px; background: #fff; }
+.upcoming-card .note { margin: 4px 0 0; }
+.slot-picker { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.slot-picker > * { width: 100%; }
+@media (max-width: 576px) {
+  .slot-picker { grid-template-columns: 1fr 1fr; }
+  .slot-picker .slot-date { grid-column: 1 / -1; }
+}
+/* Thẻ trong bảng mô tả (mã tài sản dài không có dấu cách) được xuống dòng trong ô, không đẩy bảng tràn khỏi khung trên điện thoại. */
+.ant-descriptions-item-content .ant-tag { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }

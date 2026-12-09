@@ -46,18 +46,21 @@ Số lượng thiết bị hiện được kiểm tra theo tồn kho của từn
 
 ### 2.2. Tài khoản mẫu
 
-Mật khẩu mặc định của ba tài khoản dưới đây là `Demo@12345` (đổi bằng biến `SEED_PASSWORD`). Chỉ dùng cho phát triển và demo.
+Mỗi bộ phận dùng một tài khoản mẫu. Mật khẩu mặc định của các tài khoản dưới đây là `Demo@12345` (đổi bằng biến `SEED_PASSWORD`). Chỉ dùng cho phát triển và demo.
 
 | Email | Vai trò |
 |---|---|
 | admin@qlphong.local | ADMIN, duyệt tài khoản tại mục Tài khoản |
-| csvc@qlphong.local | FACILITY_STAFF |
+| csvc@qlphong.local | FACILITY_STAFF, Phòng Quản trị cơ sở vật chất: duyệt bước cuối, bàn giao, nhận trả, xử lý báo hỏng và bảo trì |
 | daotao@qlphong.local | APPROVER, Phòng Đào tạo (phiếu giờ hành chính) |
 | tthtsv@qlphong.local | APPROVER, Trung tâm Hỗ trợ Sinh viên (phiếu sau 18:00) |
+| sv01@qlphong.local | REQUESTER, Khoa Công nghệ thông tin: tra cứu phòng, lập và theo dõi yêu cầu |
 
 Tài khoản do quản trị viên cấp (FR-01, US-17): ADMIN vào mục Tài khoản, chọn Thêm tài khoản, hệ thống sinh mật khẩu tạm và chỉ hiện một lần. Người dùng bắt buộc đổi mật khẩu ở lần đăng nhập đầu, cũng như sau khi ADMIN đặt lại mật khẩu. Hiện chưa tích hợp được tài khoản của trường nên không dùng đăng nhập một lần (SSO).
 
 Trang đăng ký tự do (/register, tài khoản chờ ADMIN duyệt) có sẵn nhưng mặc định tắt. Đặt biến môi trường `ALLOW_SELF_REGISTRATION=true` cho API để mở.
+
+Gửi email thông báo (FR-14): đặt `SMTP_URL` (ví dụ `smtps://tai-khoan:mat-khau@smtp.example.com:465`) và `MAIL_FROM` cho API, mỗi thông báo trên hệ thống sẽ được gửi thêm qua email tới người nhận, và khi quản trị viên cấp tài khoản hoặc đặt lại mật khẩu, người dùng nhận mật khẩu tạm qua email. Không đặt thì chỉ thông báo trên hệ thống. Tài khoản và mật khẩu SMTP đặt trong biến môi trường của máy chủ (Render: Environment), không ghi vào mã.
 
 ## 3. Chạy trực tiếp trên máy
 
@@ -74,6 +77,8 @@ npm run db:migrate
 npm run db:seed
 npm run dev
 ```
+
+Dữ liệu mẫu dựng theo thông tin công khai của Trường Đại học Văn Lang: 34 phòng ở ba cơ sở. Cơ sở 3 có Tòa A với Hội trường Trịnh Công Sơn, Tòa F với phòng học, Tòa G với phòng máy và Hội trường N2T1. Cơ sở 1 có Tòa B, Cơ sở 2 có Tòa C cho khối sức khỏe. Mã phòng và sức chứa phòng học là số giả định. Seed luôn cập nhật tên và cơ sở của tòa nhà theo danh sách trong `prisma/seed.js`. Vì vậy với cơ sở dữ liệu tạo trước bản này, lần chạy seed tiếp theo sẽ chuyển Tòa A từ Cơ sở 1 sang Cơ sở 3. Phòng và thiết bị đã có thì giữ nguyên. Vài thiết bị để sẵn trạng thái hỏng hoặc đang bảo trì. Seed không nạp lịch học. Muốn có lịch học khi demo, đăng nhập tài khoản Phòng Đào tạo, vào Lịch học chính khóa và nhập tệp `docs/mau/ThoiKhoaBieu_mau_HK2_2026-2027.csv` (18 lớp, 270 buổi học kỳ 2 năm 2026-2027). Mã môn trong tệp là mã minh họa.
 
 API chạy tại http://localhost:3000/api/hello.
 

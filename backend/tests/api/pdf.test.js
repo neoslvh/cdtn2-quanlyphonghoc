@@ -39,8 +39,8 @@ describe('SCRUM-20: tải phiếu PDF', () => {
       expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
       expect(res.body.length).toBeGreaterThan(2000);
     }
-    // Dựng ba tệp PDF có nhúng phông nên chậm hơn khi cả bộ test chạy song song.
-  }, 20000);
+    // Dựng ba tệp PDF có nhúng phông mất vài giây mỗi tệp; trên CI chạy song song với test PostgreSQL có lúc quá 20 giây.
+  }, 60000);
 
   test('chưa duyệt hoàn tất thì không xuất được', async () => {
     const ctx = setup();
@@ -57,5 +57,5 @@ describe('SCRUM-20: tải phiếu PDF', () => {
     expect((await pdfOf(request(ctx.app).get(`/api/requests/${id}/pdf`).set(ctx.pdt.auth))).status).toBe(200);
     expect((await request(ctx.app).get(`/api/requests/${id}/pdf`).set(login(ctx.db, 'APPROVER', '00000000-0000-4000-9000-0000000000a3').auth)).status).toBe(404);
     expect((await request(ctx.app).get('/api/requests/khong-co/pdf').set(ctx.requester.auth)).status).toBe(404);
-  }, 20000);
+  }, 60000);
 });

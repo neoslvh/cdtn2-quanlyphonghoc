@@ -2,7 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { Badge, Button } from 'antd';
 import { USE_MOCK } from '../api';
 import { useAuth } from '../auth';
-import { canManageRooms, canManageSchedule, canViewFacility } from '../constants';
+import { canApprove, canManageRooms, canManageSchedule, canViewFacility } from '../constants';
 import { useUnreadCount } from '../notifications';
 
 export const ROLE_LABEL = {
@@ -16,12 +16,12 @@ export const ROLE_LABEL = {
 export function navItems(user) {
   const items = [['/', 'Trang chủ', true], ['/rooms/search', 'Tra cứu phòng']];
   if (user.role === 'REQUESTER') items.push(['/requests/new', 'Tạo yêu cầu'], ['/requests', 'Yêu cầu của tôi', true]);
-  if (user.role === 'APPROVER') items.push(['/approvals', 'Duyệt yêu cầu']);
+  if (canApprove(user)) items.push(['/approvals', 'Duyệt yêu cầu']);
   if (user.role === 'ADMIN') items.push(['/requests', 'Tất cả yêu cầu', true]);
   if (canManageRooms(user)) items.push(['/rooms', 'Quản lý phòng', true], ['/equipment', 'Thiết bị']);
   if (canViewFacility(user)) items.push(['/facility', 'Bàn giao và báo hỏng']);
   if (canManageSchedule(user)) items.push(['/class-schedule', 'Lịch học chính khóa']);
-  if (user.role === 'ADMIN') items.push(['/admin/users', 'Tài khoản'], ['/admin/audit', 'Nhật ký'], ['/admin/reports', 'Báo cáo'], ['/admin/approval-rules', 'Quy tắc duyệt']);
+  if (user.role === 'ADMIN') items.push(['/admin/users', 'Tài khoản'], ['/admin/audit', 'Nhật ký'], ['/admin/reports', 'Báo cáo'], ['/admin/approval-rules', 'Quy tắc duyệt'], ['/admin/organizations', 'Đơn vị']);
   return items;
 }
 

@@ -54,6 +54,7 @@ GET /incidents, quyền FACILITY_STAFF và ADMIN, nhận `status` (`OPEN`, `IN_P
 | Phương thức | Đường dẫn | Quyền | Mô tả |
 |---|---|---|---|
 | GET | /requests?status=APPROVED | REQUESTER, FACILITY_STAFF, ADMIN | Nhân viên cơ sở vật chất và quản trị viên thấy mọi phiếu; người đăng ký chỉ thấy phiếu của mình |
+| GET | /requests?status=APPROVED&upcoming=1 | REQUESTER, FACILITY_STAFF, ADMIN | Chỉ phiếu chưa hết giờ (`end_at` sau thời điểm gọi) và chưa nhận trả, xếp theo giờ bắt đầu sớm nhất trước. Trang chủ của người đăng ký dùng cho mục Phòng sắp dùng |
 | POST | /requests/{id}/handover | FACILITY_STAFF, ADMIN | Nhận `{ conditionNote }` (tùy chọn, tối đa 1.000 ký tự), trả `{ request }` |
 | POST | /requests/{id}/return | FACILITY_STAFF, ADMIN | Nhận `{ conditionNote }` là tình trạng sau sử dụng, trả `{ request }` |
 
@@ -104,7 +105,7 @@ Tạo phiếu chỉ từ báo hỏng `OPEN`, trong một giao dịch: báo hỏn
 
 GET /reports/summary, chỉ ADMIN, nhận `from`, `to` (ISO 8601 có múi giờ, khoảng không quá 366 ngày) và trả:
 
-- `requests: { total, byStatus }`: số yêu cầu có giờ bắt đầu trong khoảng, đếm theo `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `EXPIRED`.
+- `requests: { total, byStatus }`: số yêu cầu có giờ bắt đầu trong khoảng, đếm theo `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED` (phiếu bị hệ thống tự hủy theo BR-07 tính vào `CANCELLED`).
 - `roomUsage`: danh sách `{ roomCode, roomName, bookings, hours }` của các lượt đặt đang giữ phòng trong khoảng, xếp giảm dần theo số giờ.
 - `incidents: { reports, equipmentCount, equipment }`: số báo hỏng tạo trong khoảng, số thiết bị bị báo hỏng và danh sách `{ assetCode, name, roomCode, reports }` xếp theo số lần báo hỏng.
 - `brokenEquipment`: số thiết bị đang Hỏng hoặc Đang bảo trì; `openIncidents`: số báo hỏng chưa xử lý xong (hai số này tính tại thời điểm xem).

@@ -32,9 +32,9 @@ function fakeDb() {
 }
 
 // Đăng ký tự do đóng (mặc định), tài khoản do ADMIN cấp.
-async function setup() {
+async function setup(opts = {}) {
   const db = fakeDb();
-  const app = createApp({ db, bcryptRounds: 4 });
+  const app = createApp({ db, bcryptRounds: 4, ...opts });
   const addUser = async (over) =>
     db.createUser({
       organizationId: ORG.id,
@@ -124,6 +124,22 @@ test('admin đặt lại mật khẩu: mật khẩu cũ mất hiệu lực, ngư
   expect((await login('u@vlu.edu.vn', res.body.temporaryPassword)).body.user.mustChangePassword).toBe(true);
 });
 
+test('mật khẩu tạm hết hạn sau 72 giờ; đã đổi mật khẩu thì không còn hạn', async () => {
+  const { app, db, token, login } = await setup();
+  const res = await request(app).post('/api/users').set(bearer(token)).send(newUser);
+  const u = db.users.find((x) => x.id === res.body.user.id);
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000);
+  u.passwordChangedAt = hoursAgo(71);
+  expect((await login('d@vlu.edu.vn', res.body.temporaryPassword)).status).toBe(200);
+  u.passwordChangedAt = hoursAgo(73);
+  const expired = await login('d@vlu.edu.vn', res.body.temporaryPassword);
+  expect(expired.status).toBe(403);
+  expect(expired.body.error.code).toBe('TEMP_PASSWORD_EXPIRED');
+  expect((await login('d@vlu.edu.vn', 'SaiMatKhau1')).status).toBe(401);
+  Object.assign(u, { mustChangePassword: false, passwordHash: await bcrypt.hash('Matkhau123', 4) });
+  expect((await login('d@vlu.edu.vn')).status).toBe(200);
+});
+
 test('admin tự đặt lại mật khẩu và sửa tên được, nhưng không tự khóa hoặc đổi vai trò mình', async () => {
   const { app, db, token } = await setup();
   const self = db.users[0].id;
@@ -136,4 +152,59 @@ test('GET /api/organizations?scope=all trả mọi đơn vị cho người đã 
   const { app, token } = await setup();
   const res = await request(app).get('/api/organizations?scope=all').set(bearer(token));
   expect(res.body.items.map((o) => o.id).sort()).toEqual([ORG.id, APPROVAL_ORG.id]);
+});
+
+// Gửi mật khẩu tạm qua email cho người được cấp tài khoản hoặc được đặt lại mật khẩu. Thư gửi ngay, không lưu mật khẩu
+// vào bảng thông báo. Gửi lỗi hoặc quá lâu thì tài khoản vẫn được tạo, emailSent = false để quản trị viên tự chuyển mật khẩu.
+function fakeMailer(impl = async () => {}) {
+  const sent = [];
+  return { sent, send: async (m) => { sent.push(m); return impl(m); } };
+}
+
+describe('email mật khẩu tạm', () => {
+  test('tạo tài khoản: gửi thư cho đúng người, kèm email đăng nhập, mật khẩu tạm, đường dẫn và lời nhắc đổi mật khẩu', async () => {
+    const mailer = fakeMailer();
+    const { app, token } = await setup({ mailer, appUrl: 'https://qlphong.example/' });
+    const res = await request(app).post('/api/users').set(bearer(token)).send(newUser);
+    expect([res.status, res.body.emailSent]).toEqual([201, true]);
+    expect(mailer.sent).toHaveLength(1);
+    const [m] = mailer.sent;
+    expect(m.to).toBe('d@vlu.edu.vn');
+    expect(m.subject).toBe('Tài khoản Hệ thống quản lý phòng học');
+    expect(m.text).toContain('Phạm Văn D');
+    expect(m.text).toContain('d@vlu.edu.vn');
+    expect(m.text).toContain(res.body.temporaryPassword);
+    expect(m.text).toContain('https://qlphong.example/login');
+    expect(m.text).toContain('đổi mật khẩu');
+  });
+
+  test('gửi lỗi hoặc quá thời gian chờ: tài khoản vẫn được tạo, emailSent = false', async () => {
+    const failing = await setup({ mailer: fakeMailer(async () => { throw new Error('SMTP từ chối'); }) });
+    const res = await request(failing.app).post('/api/users').set(bearer(failing.token)).send(newUser);
+    expect([res.status, res.body.emailSent, failing.db.users.length]).toEqual([201, false, 2]);
+    expect(res.body.temporaryPassword).toBeTruthy();
+
+    const slow = await setup({ mailer: fakeMailer(() => new Promise(() => {})), mailTimeoutMs: 50 });
+    const r2 = await request(slow.app).post('/api/users').set(bearer(slow.token)).send(newUser);
+    expect([r2.status, r2.body.emailSent]).toEqual([201, false]);
+  });
+
+  test('máy chủ chưa cấu hình thư: không gửi, emailSent = false', async () => {
+    const { app, token } = await setup();
+    const res = await request(app).post('/api/users').set(bearer(token)).send(newUser);
+    expect([res.status, res.body.emailSent]).toEqual([201, false]);
+  });
+
+  test('đặt lại mật khẩu cũng gửi mật khẩu tạm mới; sửa tên, khóa tài khoản thì không gửi thư', async () => {
+    const mailer = fakeMailer();
+    const { app, token, addUser } = await setup({ mailer });
+    const u = await addUser({ email: 'u@vlu.edu.vn' });
+    expect((await request(app).patch(`/api/users/${u.id}`).set(bearer(token)).send({ fullName: 'Tên Khác' })).body.emailSent).toBeUndefined();
+    const res = await request(app).patch(`/api/users/${u.id}`).set(bearer(token)).send({ resetPassword: true });
+    expect([res.status, res.body.emailSent]).toEqual([200, true]);
+    expect(mailer.sent).toHaveLength(1);
+    expect(mailer.sent[0].to).toBe('u@vlu.edu.vn');
+    expect(mailer.sent[0].subject).toBe('Đặt lại mật khẩu Hệ thống quản lý phòng học');
+    expect(mailer.sent[0].text).toContain(res.body.temporaryPassword);
+  });
 });

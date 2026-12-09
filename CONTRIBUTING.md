@@ -61,7 +61,7 @@ Mỗi lỗi hoặc gợi ý ghi tệp và dòng, vấn đề là gì, vì sao, v
 
 Muốn sửa gợi ý trước khi gộp, gắn nhãn `no-auto-merge` ngay khi mở PR. Claude vẫn review nhưng không gộp. Sửa xong thì gỡ nhãn, đóng rồi mở lại PR (hoặc đẩy commit mới), Claude review lại và tự gộp.
 
-Chủ kho cần thêm secret `ANTHROPIC_API_KEY` ở Settings, Secrets and variables, Actions, và tài khoản API cần còn số dư. Chưa có secret thì workflow tự bỏ qua và PR review thủ công như bình thường.
+Chủ kho cần thêm secret `CLAUDE_CODE_OAUTH_TOKEN` (token của gói Claude Pro hoặc Max, tạo bằng lệnh `claude setup-token`) ở Settings, Secrets and variables, Actions. Có thể dùng `ANTHROPIC_API_KEY` thay thế, khi đó tài khoản API cần còn số dư; có cả hai thì workflow dùng token. Chưa có secret thì workflow tự bỏ qua và PR review thủ công như bình thường.
 
 ### 5.2. Jira tự cập nhật
 

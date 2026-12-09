@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { ApiError } from '../errors';
-import { nextId, requests, rooms } from './db';
+import { nextId, requests, rooms, settings } from './db';
 
 // Máy chủ giả cho các API backend chưa làm: thiết bị và QR (FR-04, FR-05), lịch phòng (FR-11), bàn giao (FR-17),
 // check-in (FR-18), báo hỏng (FR-19), bảo trì (FR-20), quy tắc duyệt (FR-16), báo cáo (FR-22).
@@ -233,6 +233,13 @@ export function facilityRoutes(route) {
     }),
 
     // ---- Quy tắc duyệt (FR-16)
+    route('GET', '/settings', () => ({ ...settings })),
+    route('PATCH', '/settings', (m, q, b) => {
+      const v = b && b.leadWorkdays;
+      if (!Number.isInteger(v) || v < 0 || v > 30) throw bad([{ field: 'leadWorkdays', message: 'Số ngày làm việc là số nguyên từ 0 đến 30.' }]);
+      settings.leadWorkdays = v;
+      return { ...settings };
+    }),
     route('GET', '/approval-rules', () => ({ items: approvalRules.slice().sort((a, b) => a.priority - b.priority), uncovered: uncovered(approvalRules) })),
     route('POST', '/approval-rules', (m, q, b) => {
       const rule = { id: nextId('rule'), active: true };
@@ -251,7 +258,7 @@ export function facilityRoutes(route) {
       const from = q.get('from') ? dayjs(q.get('from')) : null;
       const to = q.get('to') ? dayjs(q.get('to')) : null;
       const inRange = requests.filter((r) => (!from || !dayjs(r.startAt).isBefore(from)) && (!to || dayjs(r.startAt).isBefore(to)));
-      const byStatus = { DRAFT: 0, PENDING: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0, EXPIRED: 0 };
+      const byStatus = { DRAFT: 0, PENDING: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0 };
       inRange.forEach((r) => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
       const usage = new Map();
       for (const r of inRange.filter((x) => x.status === 'APPROVED')) {

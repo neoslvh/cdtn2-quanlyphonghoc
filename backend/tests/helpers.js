@@ -4,7 +4,7 @@ const SECRET = 'khoa-bi-mat-chi-dung-khi-kiem-thu';
 
 const ORGS = [
   { id: '00000000-0000-4000-9000-0000000000a1', name: 'Khoa Công nghệ thông tin', type: 'REQUESTER_UNIT', active: true },
-  { id: '00000000-0000-4000-9000-0000000000a2', name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT', active: true },
+  { id: '00000000-0000-4000-9000-0000000000a2', name: 'Phòng Đào tạo', type: 'APPROVAL_UNIT', active: true, managesSchedule: true },
   { id: '00000000-0000-4000-9000-0000000000a3', name: 'Ban Giám hiệu', type: 'APPROVAL_UNIT', active: true },
   { id: '00000000-0000-4000-9000-0000000000a4', name: 'Phòng Quản trị cơ sở vật chất', type: 'FACILITY_UNIT', active: true },
   { id: '00000000-0000-4000-9000-0000000000a5', name: 'Trung tâm Hỗ trợ Sinh viên', type: 'APPROVAL_UNIT', active: true },
@@ -18,6 +18,8 @@ const RULES = [
 
 // Cơ sở dữ liệu giả trong bộ nhớ, cùng giao diện với các repository trong src/repositories. Mỗi nhóm hàm được thêm dần theo từng API.
 function fakeDb() {
+  // Bản sao riêng cho mỗi cơ sở dữ liệu giả, vì kiểm thử quản lý đơn vị sửa danh mục.
+  const orgs = ORGS.map((o) => ({ managesSchedule: false, ...o }));
   const users = [];
   const buildings = [{ id: 'b-a', code: 'A', name: 'Tòa A', campus: 'Cơ sở 1' }];
   const rooms = [];
@@ -29,8 +31,10 @@ function fakeDb() {
   const equipment = [];
   const incidents = [];
   const tickets = [];
-  const rules = RULES.map((r, i) => ({ id: `00000000-0000-4000-9100-${String(i + 1).padStart(12, '0')}`, code: r.code, name: r.name, priority: r.priority, condition: { ...r.condition }, targetOrgId: ORGS[r.org].id, active: true }));
-  const ruleView = (r) => ({ ...r, targetOrg: ORGS.find((o) => o.id === r.targetOrgId) });
+  const rules = RULES.map((r, i) => ({ id: `00000000-0000-4000-9100-${String(i + 1).padStart(12, '0')}`, code: r.code, name: r.name, priority: r.priority, condition: { ...r.condition }, targetOrgId: orgs[r.org].id, active: true }));
+  const ruleView = (r) => ({ ...r, targetOrg: orgs.find((o) => o.id === r.targetOrgId) });
+  const orgUsed = (oid) =>
+    users.some((u) => u.organizationId === oid) || requests.some((r) => r.organizationId === oid || (r.steps || []).some((st) => st.approverOrgId === oid)) || rules.some((r) => r.targetOrgId === oid);
   let requestNo = 0;
   const bookings = [];
   const overlaps = (x, from, to) => x.startAt < to && from < x.endAt;
@@ -63,11 +67,39 @@ function fakeDb() {
     rules,
     tickets,
     countRooms: async () => rooms.length,
-    findOrganization: async (oid) => ORGS.find((o) => o.id === oid) || null,
-    listOrganizations: async () => ORGS,
+    findOrganization: async (oid) => orgs.find((o) => o.id === oid) || null,
+    listOrganizations: async () => orgs.filter((o) => o.active),
+    // inUse: có người dùng, phiếu, bước duyệt hoặc quy tắc duyệt tham chiếu đơn vị.
+    findOrganizationWithUsage: async (oid) => {
+      const o = orgs.find((x) => x.id === oid);
+      return o ? { ...o, inUse: orgUsed(oid) } : null;
+    },
+    listAllOrganizations: async () => orgs.map((o) => ({ ...o, inUse: orgUsed(o.id) })),
+    findOrganizationByNameCI: async (name) => orgs.find((o) => o.name.toLowerCase() === name.toLowerCase()) || null,
+    countActiveOrganizations: async (type) => orgs.filter((o) => o.type === type && o.active).length,
+    organizationTx(fn) {
+      return fn(this);
+    },
+    countActiveRulesTargeting: async (oid) => rules.filter((r) => r.targetOrgId === oid && r.active).length,
+    createOrganization: async (data, log) => {
+      const o = { id: `00000000-0000-4000-9000-${String(orgs.length + 100).padStart(12, '0')}`, ...data };
+      orgs.push(o);
+      audit.push({ ...log(o), createdAt: new Date() });
+      return { ...o, inUse: false };
+    },
+    updateOrganization: async (oid, data, log) => {
+      const o = Object.assign(orgs.find((x) => x.id === oid), data);
+      audit.push({ ...log(o), createdAt: new Date() });
+      return { ...o, inUse: orgUsed(oid) };
+    },
+    deleteOrganization: async (oid, log) => {
+      const i = orgs.findIndex((x) => x.id === oid);
+      audit.push({ ...log(orgs[i]), createdAt: new Date() });
+      orgs.splice(i, 1);
+    },
     findUserById: async (uid) => {
       const u = users.find((x) => x.id === uid);
-      return u ? { ...u, organization: ORGS.find((o) => o.id === u.organizationId) } : null;
+      return u ? { ...u, organization: orgs.find((o) => o.id === u.organizationId) } : null;
     },
     findUserByEmail: async (email) => users.find((u) => u.email === email) || null,
     // trùng lịch
@@ -153,7 +185,7 @@ function fakeDb() {
         r.cancelReason = cancelReason(c);
         r.steps = r.steps.map((st) => ({ ...st, status: 'CANCELLED' }));
         for (const bk of bookings) if (bk.requestId === r.id) bk.status = 'CANCELLED';
-        notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`, userId: r.requesterId, requestId: r.id, title: 'Yêu cầu sử dụng phòng bị hủy', message: cancelReason(c), readAt: null, createdAt: new Date() });
+        notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`, userId: r.requesterId, requestId: r.id, title: 'Yêu cầu sử dụng phòng bị hủy', message: cancelReason(c), readAt: null, emailedAt: null, createdAt: new Date() });
         audit.push({ userId: actorId, action: 'REQUEST_CANCELLED_BY_SCHEDULE', entityType: 'usage_request', entityId: r.id });
       }
       audit.push({ userId: actorId, action: 'SCHEDULE_IMPORT_COMMITTED', entityType: 'import_batch', entityId: bid });
@@ -181,7 +213,6 @@ function fakeDb() {
       return x;
     },
     // phiếu đề xuất
-    findOrganizationByName: async (name) => ORGS.find((o) => o.name === name) || null,
     findRequest: async (rid) => requests.find((r) => r.id === rid) || null,
     createRequest: async ({ requesterId, equipment, ...data }, log) => {
       const room = rooms.find((r) => r.id === data.roomId);
@@ -190,7 +221,7 @@ function fakeDb() {
         requestNo: ++requestNo,
         requesterId,
         requesterName: (users.find((u) => u.id === requesterId) || {}).fullName,
-        organizationName: ORGS.find((o) => o.id === data.organizationId).name,
+        organizationName: orgs.find((o) => o.id === data.organizationId).name,
         status: 'DRAFT',
         createdAt: new Date(),
         submittedAt: null,
@@ -213,8 +244,10 @@ function fakeDb() {
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
-    listRequests: async ({ requesterId, status, page, pageSize }) => {
-      const all = requests.filter((r) => (!requesterId || r.requesterId === requesterId) && (!status || r.status === status)).sort((a, b) => b.requestNo - a.requestNo);
+    listRequests: async ({ requesterId, status, upcomingAt, page, pageSize }) => {
+      const upcoming = (r) => !upcomingAt || (r.endAt > upcomingAt && !r.handover?.returnedAt);
+      const all = requests.filter((r) => (!requesterId || r.requesterId === requesterId) && (!status || r.status === status) && upcoming(r))
+        .sort(upcomingAt ? (a, b) => a.startAt - b.startAt : (a, b) => b.requestNo - a.requestNo);
       return { items: all.slice((page - 1) * pageSize, page * pageSize), total: all.length };
     },
     addAttachment: async (rid, data) => {
@@ -225,32 +258,40 @@ function fakeDb() {
       if (r.status !== 'DRAFT') return null;
       r.status = 'PENDING';
       r.submittedAt = now;
-      r.steps = steps.map((st) => ({ id: `step-${++seq}`, decisionReason: null, decidedAt: null, stepNo: st.stepNo, approverOrgId: st.approverOrgId, organizationName: ORGS.find((o) => o.id === st.approverOrgId).name, status: st.status }));
+      r.steps = steps.map((st) => ({ id: `step-${++seq}`, decisionReason: null, decidedAt: null, stepNo: st.stepNo, approverOrgId: st.approverOrgId, organizationName: orgs.find((o) => o.id === st.approverOrgId).name, status: st.status }));
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
     },
-    cancelRequest: async (rid, reason, now, log, notice) => {
+    cancelRequest: async (rid, reason, now, log) => {
       const r = requests.find((x) => x.id === rid);
-      const approvedEarly = r.status === 'APPROVED' && r.startAt > now && !r.handover;
-      if (!['DRAFT', 'PENDING'].includes(r.status) && !approvedEarly) return null;
+      if (!['DRAFT', 'PENDING'].includes(r.status)) return null;
       r.status = 'CANCELLED';
       r.cancelReason = reason;
       r.steps = r.steps.map((st) => (['PENDING', 'WAITING'].includes(st.status) ? { ...st, status: 'CANCELLED' } : st));
-      for (const b of bookings.filter((x) => x.requestId === rid && x.status === 'ACTIVE')) b.status = 'CANCELLED';
-      if (notice) {
-        const facility = ORGS.find((o) => o.type === 'FACILITY_UNIT').id;
-        for (const u of users.filter((x) => x.status === 'ACTIVE' && (x.role === 'FACILITY_STAFF' || (x.role === 'APPROVER' && x.organizationId === facility)))) {
-          notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: u.id, requestId: rid, title: notice.title, message: notice.message, readAt: null, createdAt: new Date() });
-        }
-      }
       if (log) audit.push({ ...log, createdAt: new Date() });
       return r;
+    },
+    listUnsentEmails: async (limit, maxAttempts, now) =>
+      notifications
+        .filter((n) => !n.emailedAt && (n.emailAttempts || 0) < maxAttempts && !(n.emailNextAttemptAt > now) && (users.find((u) => u.id === n.userId) || {}).status === 'ACTIVE')
+        .slice(0, limit)
+        .map((n) => ({ id: n.id, title: n.title, message: n.message, requestId: n.requestId, emailAttempts: n.emailAttempts || 0, user: { email: users.find((u) => u.id === n.userId).email } })),
+    markEmailFailed: async (nid, nextAttemptAt) => {
+      const n = notifications.find((x) => x.id === nid);
+      n.emailAttempts = (n.emailAttempts || 0) + 1;
+      n.emailNextAttemptAt = nextAttemptAt;
+    },
+    markEmailed: async (nid, now) => {
+      const n = notifications.find((x) => x.id === nid);
+      if (!n || n.emailedAt) return false;
+      n.emailedAt = now;
+      return true;
     },
     listCompetingRequests: async ({ id: rid, roomId, startAt, endAt }) =>
       requests.filter((r) => r.id !== rid && r.room.id === roomId && r.status === 'PENDING' && overlaps(r, startAt, endAt)).sort((a, b) => a.submittedAt - b.submittedAt),
     notifyUpcomingInRoom: async ({ roomId, now, excludeId, title, message }) => {
       const rows = requests.filter((r) => r.room.id === roomId && r.status === 'APPROVED' && r.startAt > now && r.id !== excludeId);
-      for (const r of rows) notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: r.requesterId, requestId: r.id, title, message: message(r), readAt: null, createdAt: new Date() });
+      for (const r of rows) notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: r.requesterId, requestId: r.id, title, message: message(r), readAt: null, emailedAt: null, createdAt: new Date() });
       return rows.length;
     },
     notifyOverdueReturns: async ({ now, cutoff, title, message }) => {
@@ -258,7 +299,7 @@ function fakeDb() {
       const staff = users.filter((u) => u.role === 'FACILITY_STAFF' && u.status === 'ACTIVE');
       for (const r of rows) {
         r.handover.overdueNotifiedAt = now;
-        for (const s of staff) notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: s.id, requestId: r.id, title, message: message({ requestNo: r.requestNo, endAt: r.endAt, roomCode: r.room.code }), readAt: null, createdAt: new Date() });
+        for (const s of staff) notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: s.id, requestId: r.id, title, message: message({ requestNo: r.requestNo, endAt: r.endAt, roomCode: r.room.code }), readAt: null, emailedAt: null, createdAt: new Date() });
       }
       return rows;
     },
@@ -270,13 +311,14 @@ function fakeDb() {
       const all = requests.filter((r) => r.status === 'PENDING' && (!after || r.startAt > after) && r.steps.some((s) => s.status === 'PENDING' && (!orgId || s.approverOrgId === orgId))).sort((a, b) => a.submittedAt - b.submittedAt);
       return { items: all.slice((page - 1) * pageSize, page * pageSize), total: all.length };
     },
-    expireOverdue: async (now, message) => {
+    cancelOverdue: async (now, reason, message) => {
       const done = requests.filter((r) => r.status === 'PENDING' && r.startAt <= now);
       for (const r of done) {
-        r.status = 'EXPIRED';
+        r.status = 'CANCELLED';
+        r.cancelReason = reason;
         r.steps = r.steps.map((st) => (['PENDING', 'WAITING'].includes(st.status) ? { ...st, status: 'CANCELLED' } : st));
-        notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: r.requesterId, requestId: r.id, title: 'Yêu cầu sử dụng phòng đã hết hạn', message: message(r), readAt: null, createdAt: new Date() });
-        audit.push({ userId: null, action: 'REQUEST_EXPIRED', entityType: 'usage_request', entityId: r.id });
+        notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: r.requesterId, requestId: r.id, title: 'Yêu cầu sử dụng phòng bị hủy', message: message(r), readAt: null, emailedAt: null, createdAt: new Date() });
+        audit.push({ userId: null, action: 'REQUEST_AUTO_CANCELLED', entityType: 'usage_request', entityId: r.id, after: { status: 'CANCELLED', cancelReason: reason } });
       }
       return done;
     },
@@ -289,7 +331,7 @@ function fakeDb() {
       if (booking) {
         r.status = 'APPROVED';
         bookings.push({ requestId, requestNo: r.requestNo, roomId: booking.roomId, startAt: booking.startAt, endAt: booking.endAt, status: 'ACTIVE' });
-        notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: requesterId, requestId, title: 'Yêu cầu sử dụng phòng đã được duyệt', message: booking.message, readAt: null, createdAt: new Date() });
+        notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: requesterId, requestId, title: 'Yêu cầu sử dụng phòng đã được duyệt', message: booking.message, readAt: null, emailedAt: null, createdAt: new Date() });
       } else {
         const next = r.steps.find((x) => x.status === 'WAITING');
         if (next) next.status = 'PENDING';
@@ -304,7 +346,7 @@ function fakeDb() {
       r.status = 'REJECTED';
       Object.assign(st, { status: 'REJECTED', decisionReason: reason, decidedAt: new Date() });
       for (const x of r.steps) if (x.status === 'WAITING') x.status = 'CANCELLED';
-      notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: requesterId, requestId, title: 'Yêu cầu sử dụng phòng bị từ chối', message, readAt: null, createdAt: new Date() });
+      notifications.push({ id: `40000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, userId: requesterId, requestId, title: 'Yêu cầu sử dụng phòng bị từ chối', message, readAt: null, emailedAt: null, createdAt: new Date() });
       audit.push({ userId, action: 'REQUEST_REJECTED', entityType: 'usage_request', entityId: requestId });
       return 'OK';
     },
@@ -423,7 +465,16 @@ function fakeDb() {
       audit.push({ ...log(ruleView(r)), createdAt: new Date() });
       return ruleView(r);
     },
-    findFacilityUnit: async () => ORGS.find((o) => o.type === 'FACILITY_UNIT') || null,
+    settings: {},
+    getSetting: async function getSetting(key) {
+      return key in this.settings ? this.settings[key] : null;
+    },
+    setSetting: async function setSetting(key, value, log) {
+      this.settings[key] = value;
+      audit.push({ ...log({ id: `setting-${key}` }), createdAt: new Date() });
+      return value;
+    },
+    findFacilityUnit: async () => orgs.find((o) => o.type === 'FACILITY_UNIT') || null,
     listEquipment: async ({ roomId, equipmentType, status, q, page, pageSize }) => {
       const kw = (q || '').toLowerCase();
       const all = equipment

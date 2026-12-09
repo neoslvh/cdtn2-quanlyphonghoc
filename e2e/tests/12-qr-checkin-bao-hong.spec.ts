@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process';
 import { APIRequestContext, expect, test } from '@playwright/test';
-import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createApprover, createRequest, loginAs, runTag } from './support';
+import { ACCOUNTS, apiToken, approveAll, cleanupCreated, createRequest, handOverAndCheckin, loginAs, runTag } from './support';
 
 const handover = async (request: APIRequestContext, id: string) =>
   expect((await request.post(`/api/requests/${id}/handover`, { headers: auth(await apiToken(request, ACCOUNTS.facility.email)), data: {} })).status()).toBe(200);
@@ -26,7 +26,7 @@ async function roomToken(request: APIRequestContext, roomId: string) {
   return { svg, token: /<text[^>]*>[^<]*<\/text><text[^>]*>([^<]+)<\/text>/.exec(svg)![1] };
 }
 async function approvedRequest(request: APIRequestContext) {
-  const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+  const facility = ACCOUNTS.facility.email;
   const r = await createRequest(request, { purpose: `QR ${runTag()}`, daysAhead: 150 + Math.floor(Math.random() * 1200), hour: 7 + Math.floor(Math.random() * 12), room: ROOM });
   await approveAll(request, r.id, facility);
   return r;
@@ -128,6 +128,36 @@ test.describe('E2E-15 mã QR, check-in, báo hỏng', () => {
       await expect(row).toContainText(r.code);
     } finally {
       // Trả phiếu về giờ cũ để lần chạy sau không trùng lượt đặt; chưa có phiếu bảo trì (SCRUM-25) nên đưa thiết bị về Tốt bằng SQL.
+      const back = `start_at = '${r.startAt}', end_at = '${r.endAt}'`;
+      sql(`UPDATE room_booking SET ${back} WHERE request_id = '${r.id}'; UPDATE usage_request SET ${back} WHERE id = '${r.id}'; UPDATE equipment SET status = 'GOOD' WHERE id = '${eq.id}';`);
+    }
+  });
+
+  test('SRS mục 3.3: đang dùng phòng thì quét mã QR trên thiết bị có nút Báo hỏng thiết bị này, thiết bị được chọn sẵn', async ({ page, request }) => {
+    test.skip(!PSQL, 'Cần E2E_PSQL để dời giờ phiếu về hiện tại trong cơ sở dữ liệu kiểm thử');
+    const r = await approvedRequest(request);
+    const room = await roomOf(request, ROOM);
+    const eq = room.equipmentItems.find((e: { equipmentType: string }) => e.equipmentType === 'MICROPHONE');
+    const desc = `Micro rè khi quét QR ${runTag()}`;
+    const window = "start_at = now() + interval '5 minutes', end_at = now() + interval '65 minutes'";
+    sql(`UPDATE usage_request SET ${window} WHERE id = '${r.id}'; UPDATE room_booking SET ${window} WHERE request_id = '${r.id}'; UPDATE equipment SET status = 'GOOD' WHERE id = '${eq.id}';`);
+    try {
+      // Chưa check-in thì trang mã QR thiết bị chỉ có hướng dẫn, chưa có nút báo hỏng.
+      await loginAs(page, request, ACCOUNTS.requester.email, `/qr/${eq.qrToken}`);
+      await expect(page.getByText('Báo hỏng được khi đang dùng phòng của thiết bị này')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Báo hỏng thiết bị này' })).toHaveCount(0);
+
+      await handOverAndCheckin(request, r.id, room.id);
+      await page.reload();
+      await page.getByRole('button', { name: 'Báo hỏng thiết bị này' }).click();
+      const modal = page.locator('.ant-modal');
+      await expect(modal.locator('.ant-select')).toContainText(eq.assetCode);
+      await modal.getByPlaceholder(/Máy chiếu không lên hình/).fill(desc);
+      await modal.getByRole('button', { name: 'Gửi báo hỏng' }).click();
+      await expect(page.getByText('Đã gửi báo hỏng, nhân viên cơ sở vật chất sẽ xử lý')).toBeVisible();
+      expect((await roomOf(request, ROOM)).equipmentItems.find((e: { id: string }) => e.id === eq.id).status).toBe('BROKEN');
+    } finally {
+      await request.post(`/api/requests/${r.id}/return`, { headers: auth(await apiToken(request, ACCOUNTS.facility.email)), data: {} });
       const back = `start_at = '${r.startAt}', end_at = '${r.endAt}'`;
       sql(`UPDATE room_booking SET ${back} WHERE request_id = '${r.id}'; UPDATE usage_request SET ${back} WHERE id = '${r.id}'; UPDATE equipment SET status = 'GOOD' WHERE id = '${eq.id}';`);
     }

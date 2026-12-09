@@ -86,6 +86,8 @@ test.describe.serial('E2E-06 nhập thời khóa biểu (PB-23)', () => {
     await expect(page.getByText(/3 buổi học có hiệu lực/)).toBeVisible();
     // Tra cứu theo phòng C.03.02 thấy lớp vừa nhập.
     await page.locator('.ant-select').filter({ hasText: 'Tất cả phòng' }).click();
+    // Danh sách phòng dài nên gõ mã để lọc rồi mới chọn.
+    await page.keyboard.type('C.03.02');
     await page.locator('.ant-select-item-option').filter({ hasText: 'C.03.02' }).click();
     await showRow(page, klass);
     await expect(page.locator('.ant-table-tbody').last()).toContainText(klass);
@@ -95,19 +97,26 @@ test.describe.serial('E2E-06 nhập thời khóa biểu (PB-23)', () => {
     await loginAs(page, request, ACCOUNTS.requester.email, '/rooms/search');
     await pickRange(page, stamp(monday, 13), stamp(monday, 15));
     await page.getByPlaceholder('80').fill('30');
+    // Lọc Cơ sở 2 để kết quả vừa một trang.
+    await page.locator('.ant-form-item').filter({ hasText: 'Cơ sở' }).locator('.ant-select').click();
+    await page.locator('.ant-select-item-option').filter({ hasText: 'Cơ sở 2' }).click();
     await page.getByRole('button', { name: 'Tìm phòng' }).click();
-    await expect(page.getByRole('heading', { name: /Phòng gợi ý/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Phòng còn trống/ })).toBeVisible();
     await expect(page.locator('.ant-table-tbody')).not.toContainText('C.03.02');
     await expect(page.locator('.ant-table-tbody')).toContainText('C.03.01');
   });
 
   test('gửi yêu cầu vào phòng và giờ đang có lớp bị từ chối, thông báo nêu rõ lớp học gây trùng', async ({ page, request }) => {
     await loginAs(page, request, ACCOUNTS.requester.email, '/requests/new');
-    await pickRange(page, stamp(monday, 14), stamp(monday, 16));
     await page.getByRole('spinbutton').first().fill('30');
     await page.getByPlaceholder(/Sinh hoạt chuyên đề/).fill('Trùng lớp học');
+    // Chọn phòng trước khi chọn giờ (danh sách là mọi phòng dùng được), rồi chọn đúng giờ có lớp: phiếu đánh dấu phòng
+    // không còn phù hợp và máy chủ vẫn chặn khi gửi.
     await page.locator('.ant-select').filter({ hasText: 'Chọn phòng' }).click();
-    await page.locator('.ant-select-item-option').filter({ hasText: 'C.03.02' }).click();
+    await page.keyboard.type('C.03.02');
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'C.03.02' }).click();
+    await pickRange(page, stamp(monday, 14), stamp(monday, 16));
+    await expect(page.locator('.ant-select').filter({ hasText: 'C.03.02' })).toContainText('không còn phù hợp');
     await page.getByRole('button', { name: 'Gửi đề xuất' }).click();
     await expect(page.getByText('Phòng C.03.02 đã có lớp học trong khung giờ này.')).toBeVisible();
     await expect(page.getByText(new RegExp(`Lớp E2E${tag} \\(${klass}\\) trong thời khóa biểu`))).toBeVisible();
@@ -116,6 +125,8 @@ test.describe.serial('E2E-06 nhập thời khóa biểu (PB-23)', () => {
   test('hủy buổi học: buổi rời danh sách đang hiệu lực, trạng thái Đã hủy, phòng trống lại giờ đó', async ({ page, request }) => {
     await loginAs(page, request, ACCOUNTS.approver.email, '/class-schedule');
     await page.locator('.ant-select').filter({ hasText: 'Tất cả phòng' }).click();
+    // Danh sách phòng dài nên gõ mã để lọc rồi mới chọn.
+    await page.keyboard.type('C.03.02');
     await page.locator('.ant-select-item-option').filter({ hasText: 'C.03.02' }).click();
     // Lọc buổi đang hiệu lực: các buổi đã hủy của những lần chạy trước tích lũy thành nhiều trang, còn buổi thử đang hiệu
     // lực chỉ có của lần chạy này (beforeAll đã hủy phần còn sót).

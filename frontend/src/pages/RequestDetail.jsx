@@ -1,33 +1,52 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Descriptions, Input, Modal, Spin, Tag, message } from 'antd';
-import dayjs from 'dayjs';
 import { api, apiBlob } from '../api';
 import { CompetingAlert, ConflictAlert, StepsView, fmtRange } from '../components';
-import { EQUIPMENT, REQUEST_STATUS } from '../constants';
+import { EQUIPMENT, REQUEST_STATUS, canApprove } from '../constants';
 import { useAuth } from '../auth';
 import RequestUsage from './RequestUsage';
 
+// Cuộn tới ô nhập mã QR trong khối Sử dụng phòng và đặt con trỏ vào đó. Chưa check-in được (chưa bàn giao, đã check-in)
+// thì không có ô nhập: cuộn tới khối Sử dụng phòng để người dùng thấy lý do.
+const focusCheckin = () => {
+  const input = document.getElementById('checkin-qr');
+  (input || document.getElementById('su-dung-phong'))?.scrollIntoView({ block: 'center' });
+  input?.focus();
+};
+
+// Phiếu đã duyệt xong: nêu bước kế tiếp ở đầu trang cho người đăng ký, có nút check-in khi phòng đã bàn giao.
+function ApprovedBanner({ r }) {
+  const h = r.handover;
+  const [text, action] = h?.returnedAt ? ['Đã trả phòng, phiếu đã hoàn tất.']
+    : r.checkin ? ['Bạn đã check-in, đang sử dụng phòng. Thiết bị có sự cố thì báo hỏng ở khối Sử dụng phòng.']
+    : h ? ['Phòng đã bàn giao. Check-in bằng mã QR dán tại phòng trong khung giờ đã duyệt.', <Button key="c" type="primary" onClick={focusCheckin}>Check-in</Button>]
+    : ['Chờ nhân viên cơ sở vật chất bàn giao phòng, sau đó check-in bằng mã QR dán tại phòng.'];
+  return <Alert type="success" showIcon style={{ marginBottom: 16 }} className="no-print" title="Phiếu đã được duyệt" description={text} action={action} />;
+}
+
 // Chi tiết một yêu cầu: thông tin, tiến độ duyệt và các thao tác còn được phép theo trạng thái (FR-09, SCRUM-14, SCRUM-15).
-// Nháp được sửa, gửi, hủy. Đang duyệt chỉ hủy được. Đã duyệt hủy được trước giờ bắt đầu khi chưa bàn giao, bắt buộc lý do.
-// Từ chối, hết hạn hoặc đã hủy chỉ xem.
+// Nháp được sửa, gửi, hủy. Đang duyệt chỉ hủy được. Đã duyệt xong, từ chối hoặc đã hủy chỉ xem (FR-09).
 export default function RequestDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const { hash } = useLocation();
   // Người duyệt vào chi tiết từ trang duyệt yêu cầu nên quay về đó.
-  const back = user.role === 'APPROVER' ? '/approvals' : '/requests';
+  const back = canApprove(user) ? '/approvals' : '/requests';
   const [r, setR] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
-  const [reasonError, setReasonError] = useState('');
 
   const load = useCallback(() => {
     api(`/requests/${id}`).then((d) => setR(d.request)).catch((e) => setError(e));
   }, [id]);
   useEffect(load, [load]);
+  // Mở từ nút Check-in ở Trang chủ (#checkin): đưa thẳng tới ô nhập mã QR khi phiếu đã tải.
+  const loaded = Boolean(r);
+  useEffect(() => { if (loaded && hash === '#checkin') focusCheckin(); }, [loaded, hash]);
 
   if (!r) {
     return (
@@ -38,9 +57,7 @@ export default function RequestDetail() {
   }
 
   const owner = user.role === 'REQUESTER';
-  const approved = r.status === 'APPROVED';
-  // Máy chủ kiểm tra lại giờ bắt đầu và bàn giao, nút chỉ ẩn những trường hợp chắc chắn không hủy được.
-  const canCancel = owner && (['DRAFT', 'PENDING'].includes(r.status) || (approved && !r.handover && dayjs().isBefore(r.startAt)));
+  const canCancel = owner && ['DRAFT', 'PENDING'].includes(r.status);
   const [color, label] = REQUEST_STATUS[r.status];
 
   const submit = async () => {
@@ -93,8 +110,6 @@ export default function RequestDetail() {
     }
   };
   const cancel = async () => {
-    // Hủy phiếu đã duyệt bắt buộc có lý do để Phòng Quản trị cơ sở vật chất biết khi nhận thông báo.
-    if (r.status === 'APPROVED' && !reason.trim()) return setReasonError('Nhập lý do hủy yêu cầu đã duyệt');
     setBusy(true);
     try {
       setR((await api(`/requests/${r.id}/cancel`, { method: 'POST', body: { reason: reason.trim() || undefined } })).request);
@@ -102,8 +117,6 @@ export default function RequestDetail() {
       setReason('');
       message.success(`Đã hủy yêu cầu ${r.code}`);
     } catch (err) {
-      const field = (err.details || []).find((d) => d.field === 'reason');
-      if (field) return setReasonError(field.message);
       setCancelling(false);
       setError(err);
       load();
@@ -122,7 +135,8 @@ export default function RequestDetail() {
       <div className="app-content">
         {error && (error.code === 'ROOM_CONFLICT' ? <ConflictAlert error={error} /> : <Alert type="error" showIcon title={error.message} style={{ marginBottom: 16 }} />)}
         {r.cancelReason && <Alert type="warning" showIcon title={`Lý do hủy: ${r.cancelReason}`} style={{ marginBottom: 16 }} />}
-        <CompetingAlert items={r.competing} forApprover={user.role === 'APPROVER'} />
+        {owner && r.status === 'APPROVED' && <ApprovedBanner r={r} />}
+        <CompetingAlert items={r.competing} forApprover={canApprove(user)} />
         <div className="panel">
           <h2>Thông tin yêu cầu</h2>
           <Descriptions column={{ xs: 1, md: 2 }} size="small" bordered>
@@ -153,22 +167,9 @@ export default function RequestDetail() {
           {owner && r.status === 'DRAFT' && <Button type="primary" loading={busy} onClick={submit}>Gửi đề xuất</Button>}
         </div>
       </div>
-      <Modal title={`Hủy yêu cầu ${r.code}`} open={cancelling} onCancel={() => { setCancelling(false); setReasonError(''); }} onOk={cancel} okText="Hủy yêu cầu" okButtonProps={{ danger: true }} cancelText="Quay lại" confirmLoading={busy} destroyOnHidden>
-        <p>
-          {approved
-            ? 'Yêu cầu đã duyệt sẽ chuyển sang Đã hủy, phòng được trả lại lịch trống và Phòng Quản trị cơ sở vật chất nhận thông báo. Không khôi phục được.'
-            : 'Yêu cầu sẽ chuyển sang Đã hủy và không khôi phục được.'}
-        </p>
-        <Input.TextArea
-          rows={3}
-          maxLength={500}
-          value={reason}
-          status={reasonError ? 'error' : undefined}
-          onChange={(e) => { setReason(e.target.value); setReasonError(''); }}
-          placeholder={approved ? 'Lý do hủy (bắt buộc)' : 'Lý do hủy (không bắt buộc)'}
-          aria-label="Lý do hủy"
-        />
-        {reasonError && <div role="alert" style={{ color: 'var(--ant-color-error, #ff4d4f)', marginTop: 6 }}>{reasonError}</div>}
+      <Modal title={`Hủy yêu cầu ${r.code}`} open={cancelling} onCancel={() => setCancelling(false)} onOk={cancel} okText="Hủy yêu cầu" okButtonProps={{ danger: true }} cancelText="Quay lại" confirmLoading={busy} destroyOnHidden>
+        <p>Yêu cầu sẽ chuyển sang Đã hủy và không khôi phục được.</p>
+        <Input.TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do hủy (không bắt buộc)" aria-label="Lý do hủy" />
       </Modal>
     </>
   );

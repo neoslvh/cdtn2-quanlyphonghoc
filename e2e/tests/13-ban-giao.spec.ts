@@ -1,24 +1,20 @@
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, approveAll, cleanupCreated, createApprover, createRequest, loginAs, runTag } from './support';
+import { ACCOUNTS, approveAll, cleanupCreated, createRequest, loginAs, runTag } from './support';
 
 // E2E-16: bàn giao và nhận trả phòng (SCRUM-22, TC-FR17-01, TC-FR17-02) trên hệ thống thật.
 test.describe('E2E-16 bàn giao và nhận trả', () => {
   test.afterAll(async ({ request }) => cleanupCreated(request));
 
   test('nhân viên cơ sở vật chất bàn giao rồi nhận trả; người đăng ký xem lại biên bản kèm danh sách thiết bị', async ({ page, request }) => {
-    const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+    const facility = ACCOUNTS.facility.email;
     const r = await createRequest(request, { purpose: `Bàn giao ${runTag()}`, daysAhead: 150 + Math.floor(Math.random() * 1200), hour: 7 + Math.floor(Math.random() * 12), room: 'A.10.02' });
     await approveAll(request, r.id, facility);
 
     await loginAs(page, request, ACCOUNTS.facility.email, '/facility');
     await expect(page.getByText('Máy chủ chưa cho nhân viên cơ sở vật chất')).toHaveCount(0);
-    // Tìm dòng của phiếu qua các trang danh sách đã duyệt.
+    // Danh sách xếp phiếu mới tạo trước nên phiếu vừa tạo nằm ở trang 1. Chờ bảng tải xong, không lật trang:
+    // lật trang ngay khi bảng chưa tải sẽ bỏ qua trang 1 và không bao giờ thấy phiếu.
     const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: r.code });
-    await expect(async () => {
-      if (await row.count()) return;
-      await page.locator('.ant-pagination-next').first().click();
-      expect(await row.count()).toBeGreaterThan(0);
-    }).toPass({ timeout: 30_000 });
     await expect(row).toContainText('Chưa bàn giao');
 
     await row.getByRole('button', { name: 'Bàn giao' }).click();

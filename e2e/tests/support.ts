@@ -37,14 +37,22 @@ const p2 = (n: number) => String(n).padStart(2, '0');
 export const dmy = (d: Date) => `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
 export const stamp = (d: Date, hh: number, mm = 0) => `${dmy(d)} ${p2(hh)}:${p2(mm)}`;
 
-/** Nhập khoảng giờ vào ô chọn ngày giờ của Ant Design: gõ ngày giờ bắt đầu, Enter, gõ ngày giờ kết thúc, Enter. */
+/** Chọn một mốc giờ trong ô Giờ bắt đầu hoặc Giờ kết thúc: gõ để lọc danh sách rồi Enter. */
+export async function pickTime(page: Page, label: 'Giờ bắt đầu' | 'Giờ kết thúc', hhmm: string) {
+  await page.getByRole('combobox', { name: label }).click();
+  await page.keyboard.type(hhmm);
+  await page.keyboard.press('Enter');
+}
+
+/** Nhập khung giờ vào ô ngày và hai ô giờ. from, to dạng "dd/mm/yyyy HH:mm" (cùng ngày). */
 export async function pickRange(page: Page, from: string, to: string) {
-  const inputs = page.locator('.ant-picker-range input');
-  await inputs.nth(0).click();
-  await inputs.nth(0).fill(from);
-  await inputs.nth(0).press('Enter');
-  await inputs.nth(1).fill(to);
-  await inputs.nth(1).press('Enter');
+  const [date, start] = from.split(' ');
+  const dateInput = page.getByPlaceholder('Ngày sử dụng');
+  await dateInput.click();
+  await dateInput.fill(date);
+  await dateInput.press('Enter');
+  await pickTime(page, 'Giờ bắt đầu', start);
+  await pickTime(page, 'Giờ kết thúc', to.split(' ')[1]);
 }
 
 /** Mã duy nhất cho mỗi lần chạy, để dữ liệu tạo ra không đụng nhau giữa các lần chạy. */
@@ -93,7 +101,7 @@ export async function createApprover(request: APIRequestContext, orgName: string
   return email;
 }
 
-/** Duyệt hết các bước của một phiếu qua API: Phòng Đào tạo bằng tài khoản mẫu, bước cuối bằng người duyệt cơ sở vật chất. */
+/** Duyệt hết các bước của một phiếu qua API: Phòng Đào tạo bằng tài khoản mẫu, bước cuối bằng nhân viên cơ sở vật chất. */
 // Tài khoản duyệt của các đơn vị không có tài khoản mẫu (ví dụ Trung tâm Hỗ trợ Sinh viên), tạo một lần cho mỗi lần chạy.
 const extraApprovers: Record<string, string> = {};
 
@@ -133,12 +141,12 @@ export async function handOverAndCheckin(request: APIRequestContext, id: string,
   if (checked.status() !== 200) throw new Error(`Check-in thất bại: ${checked.status()} ${await checked.text()}`);
 }
 
-/** Hủy các phiếu thử (nháp, đang duyệt, đã duyệt mà chưa tới giờ để trả phòng) và khóa các tài khoản thử đã tạo. */
+/** Hủy các phiếu còn nháp hoặc đang duyệt và khóa các tài khoản thử đã tạo. Phiếu đã duyệt giữ lại vì không hủy được (FR-09). */
 export async function cleanupCreated(request: APIRequestContext, extraUsers: string[] = []) {
   const requester = bearer(await apiToken(request, ACCOUNTS.requester.email));
   for (const id of created.requests.splice(0)) {
     const res = await request.post(`/api/requests/${id}/cancel`, { headers: requester, data: { reason: 'Dọn dữ liệu kiểm thử' } });
-    // 409 là phiếu đã hủy, đã bàn giao hoặc đã tới giờ, không hủy được nữa nên bỏ qua.
+    // 409 là phiếu đã duyệt hoặc đã hủy, không hủy được nữa nên bỏ qua.
     if (!res.ok() && res.status() !== 409) console.warn(`Không dọn được phiếu ${id}: ${res.status()}`);
   }
   const admin = bearer(await apiToken(request, ACCOUNTS.admin.email));

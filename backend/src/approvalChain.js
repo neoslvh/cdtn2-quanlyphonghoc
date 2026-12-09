@@ -1,6 +1,6 @@
 const { minutesOfDay } = require('./timeVN');
 
-// Sinh chuỗi duyệt từ quy tắc (FR-12, BR-03 đến BR-06, SCRUM-17).
+// Sinh chuỗi duyệt từ quy tắc (FR-12, BR-03 đến BR-05, SCRUM-17).
 // Một quy tắc khớp khi phiếu thỏa mọi điều kiện có trong quy tắc:
 // - Khung giờ xét theo giờ kết thúc của hoạt động, nằm trong (timeFrom, timeTo]. Vì vậy hoạt động có phần nào sau 18:00
 //   (ví dụ 17:00 đến 19:00) khớp quy tắc 18:00 đến 21:30 chứ không khớp quy tắc 07:00 đến 18:00.

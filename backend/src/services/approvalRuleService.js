@@ -1,6 +1,7 @@
 const { ApiError, isUniqueViolation } = require('../errors');
 const { isUuid, validation } = require('../http');
 const { uncoveredWindows } = require('../approvalChain');
+const { leadWorkdays, MAX_LEAD_WORKDAYS } = require('../settings');
 
 // Tầng service: cấu hình quy tắc duyệt (FR-16, SCRUM-21). Phiếu gửi sau khi lưu dùng quy tắc mới; phiếu đã gửi giữ
 // nguyên chuỗi duyệt đã sinh. Mọi thay đổi ghi nhật ký.
@@ -55,6 +56,22 @@ function createApprovalRuleService({ repo }) {
   }
 
   return {
+    /** Cấu hình hệ thống mà quản trị viên đổi được: leadWorkdays (BR-02). */
+    async getSettings() {
+      return { leadWorkdays: await leadWorkdays(repo) };
+    },
+
+    /** Đổi số ngày làm việc phải gửi trước (BR-02), ghi nhật ký giá trị trước và sau. Lỗi: VALIDATION_ERROR. */
+    async updateSettings(user, body) {
+      const v = (body || {}).leadWorkdays;
+      if (!Number.isInteger(v) || v < 0 || v > MAX_LEAD_WORKDAYS) {
+        throw validation([{ field: 'leadWorkdays', message: `Số ngày làm việc là số nguyên từ 0 đến ${MAX_LEAD_WORKDAYS}.` }]);
+      }
+      const before = await leadWorkdays(repo);
+      await repo.setSetting('lead_workdays', v, (row) => ({ userId: user.id, action: 'SETTING_UPDATED', entityType: 'system_setting', entityId: row.id, before: { leadWorkdays: before }, after: { leadWorkdays: v } }));
+      return { leadWorkdays: v };
+    },
+
     /** Quy tắc theo ưu tiên, kèm các khung giờ từ 07:00 đến 21:30 chưa có quy tắc khung giờ nào phủ. */
     async list() {
       const rules = await repo.listApprovalRules();

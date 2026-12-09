@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { APIRequestContext, expect, test } from '@playwright/test';
-import { ACCOUNTS, approveAll, cleanupCreated, createApprover, createRequest, loginAs, runTag } from './support';
+import { ACCOUNTS, approveAll, cleanupCreated, createRequest, loginAs, runTag } from './support';
 
 // Hoàn thiện giao diện trên hệ thống thật: Tổng quan, trang 404, tìm tài khoản, kiểm tra trước khi duyệt, in phiếu,
 // menu trên điện thoại, và các trang đã có giao diện nhưng máy chủ chưa có API phải báo rõ thay vì lỗi.
@@ -68,7 +68,7 @@ test.describe('E2E-11 hoàn thiện giao diện (Plan 2)', () => {
     await expect(page.getByRole('button', { name: 'In phiếu / Lưu PDF' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Tải phiếu PDF' })).toHaveCount(0);
 
-    const facility = await createApprover(request, 'Phòng Quản trị cơ sở vật chất');
+    const facility = ACCOUNTS.facility.email;
     const done = await createRequest(request, { purpose: `In phiếu ${runTag()}`, daysAhead: 150 + Math.floor(Math.random() * 1200), hour: 7 + Math.floor(Math.random() * 12), room: 'A.10.02' });
     await approveAll(request, done.id, facility);
     await page.goto(`/requests/${done.id}`);

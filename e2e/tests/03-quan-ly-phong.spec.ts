@@ -37,7 +37,7 @@ test.describe.serial('E2E-05 quản lý phòng (PB-03)', () => {
     await dialog.getByRole('spinbutton').fill('10');
     await dialog.getByPlaceholder('Phòng A.10.01', { exact: true }).fill('Trùng mã');
     await dialog.locator('.ant-form-item').filter({ hasText: 'Cơ sở' }).locator('.ant-select').click();
-    await page.locator('.ant-select-item-option').filter({ hasText: 'Cơ sở 1' }).click();
+    await page.locator('.ant-select-item-option').filter({ hasText: 'Cơ sở 3' }).click();
     await dialog.getByRole('button', { name: 'Lưu' }).click();
     await expect(dialog.getByText('Mã phòng đã tồn tại.')).toBeVisible();
   });

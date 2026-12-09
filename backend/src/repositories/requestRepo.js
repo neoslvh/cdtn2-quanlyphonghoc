@@ -38,7 +38,6 @@ function createRequestRepo(prisma) {
   const find = (id) => prisma.usageRequest.findUnique({ where: { id }, include }).then(flatRequest);
   return {
     findRequest: (id) => find(id).catch(missing),
-    findOrganizationByName: (name) => prisma.organization.findFirst({ where: { name, active: true } }),
 
     // log là mục nhật ký (hoặc hàm nhận kết quả để dựng mục nhật ký), được ghi trong cùng giao dịch với thao tác chính.
     createRequest: ({ requesterId, equipment, ...data }, log) =>
@@ -64,11 +63,19 @@ function createRequestRepo(prisma) {
       return ok ? find(id) : null;
     },
 
-    /** Danh sách phiếu mới nhất trước. requesterId bỏ trống thì lấy của mọi người. Trả { items, total }. */
-    listRequests: async ({ requesterId, status, page, pageSize }) => {
-      const where = { ...(requesterId ? { requesterId } : {}), ...(status ? { status } : {}) };
+    /**
+     * Danh sách phiếu mới nhất trước. requesterId bỏ trống thì lấy của mọi người. Có upcomingAt thì chỉ phiếu kết thúc
+     * sau thời điểm đó và chưa trả phòng, xếp theo giờ bắt đầu. Trả { items, total }.
+     */
+    listRequests: async ({ requesterId, status, upcomingAt, page, pageSize }) => {
+      const where = {
+        ...(requesterId ? { requesterId } : {}),
+        ...(status ? { status } : {}),
+        ...(upcomingAt ? { endAt: { gt: upcomingAt }, OR: [{ handover: { is: null } }, { handover: { is: { returnedAt: null } } }] } : {}),
+      };
+      const orderBy = upcomingAt ? { startAt: 'asc' } : { createdAt: 'desc' };
       const [rows, total] = await Promise.all([
-        prisma.usageRequest.findMany({ where, include, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+        prisma.usageRequest.findMany({ where, include, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
         prisma.usageRequest.count({ where }),
       ]);
       return { items: rows.map(flatRequest), total };
@@ -95,23 +102,23 @@ function createRequestRepo(prisma) {
     },
 
     /**
-     * BR-07: chuyển các yêu cầu PENDING đã đến giờ bắt đầu sang EXPIRED trong một giao dịch, hủy các bước còn chờ,
+     * BR-07: hệ thống tự hủy các yêu cầu PENDING đã đến giờ bắt đầu (CANCELLED kèm lý do) trong một giao dịch, hủy các bước còn chờ,
      * gửi thông báo cho người đăng ký và ghi nhật ký (người thực hiện là hệ thống). Một lệnh UPDATE ... RETURNING có điều kiện
      * status PENDING nên chạy song song hay chạy trùng với một lần duyệt cũng không xử lý một phiếu hai lần, và số truy vấn
-     * không tăng theo số phiếu quá hạn. Trả danh sách phiếu đã hết hạn.
+     * không tăng theo số phiếu quá hạn. Trả danh sách phiếu vừa bị hủy.
      */
-    expireOverdue: (now, message) =>
+    cancelOverdue: (now, reason, message) =>
       prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw(Prisma.sql`
-          UPDATE usage_request u SET status = 'EXPIRED' FROM room rm
+          UPDATE usage_request u SET status = 'CANCELLED', cancel_reason = ${reason}, cancelled_at = ${now} FROM room rm
           WHERE rm.id = u.room_id AND u.status = 'PENDING' AND u.start_at <= ${now}
           RETURNING u.id, u.request_no AS "requestNo", u.requester_id AS "requesterId", rm.code AS "roomCode"`);
         if (!rows.length) return [];
         const done = rows.map(({ roomCode, ...r }) => ({ ...r, room: { code: roomCode } }));
         const ids = done.map((r) => r.id);
         await tx.approvalStep.updateMany({ where: { requestId: { in: ids }, status: { in: ['PENDING', 'WAITING'] } }, data: { status: 'CANCELLED' } });
-        await tx.notification.createMany({ data: done.map((r) => ({ userId: r.requesterId, requestId: r.id, title: 'Yêu cầu sử dụng phòng đã hết hạn', message: message(r) })) });
-        await tx.auditLog.createMany({ data: ids.map((id) => ({ userId: null, action: 'REQUEST_EXPIRED', entityType: 'usage_request', entityId: id, beforeData: { status: 'PENDING' }, afterData: { status: 'EXPIRED' } })) });
+        await tx.notification.createMany({ data: done.map((r) => ({ userId: r.requesterId, requestId: r.id, title: 'Yêu cầu sử dụng phòng bị hủy', message: message(r) })) });
+        await tx.auditLog.createMany({ data: ids.map((id) => ({ userId: null, action: 'REQUEST_AUTO_CANCELLED', entityType: 'usage_request', entityId: id, beforeData: { status: 'PENDING' }, afterData: { status: 'CANCELLED', cancelReason: reason } })) });
         return done;
       }, TX),
 
@@ -150,26 +157,15 @@ function createRequestRepo(prisma) {
       return ok ? find(id) : null;
     },
 
-    /** Hủy phiếu DRAFT hoặc PENDING cùng các bước chưa xử lý. Trả phiếu mới, hoặc null nếu không còn hủy được. */
     /**
-     * Hủy phiếu nháp, đang chờ duyệt, hoặc đã duyệt mà chưa tới giờ bắt đầu và chưa bàn giao. Điều kiện nằm trong lệnh cập nhật
-     * nên hủy cùng lúc với duyệt hay bàn giao thì chỉ một bên thành công. Phiếu đã duyệt được trả lượt đặt (room_booking sang
-     * CANCELLED) để phòng trống lại khung giờ, và notice (nếu có) được gửi cho nhân viên cơ sở vật chất cùng người duyệt của
-     * đơn vị quản lý phòng, trong cùng giao dịch. Trả phiếu sau khi hủy, hoặc null nếu không còn hủy được.
+     * Hủy phiếu DRAFT hoặc PENDING cùng các bước chưa xử lý (FR-09). Điều kiện trạng thái nằm trong lệnh cập nhật nên hủy cùng
+     * lúc với bước duyệt cuối thì chỉ một bên thành công. Trả phiếu mới, hoặc null nếu không còn hủy được.
      */
-    cancelRequest: async (id, reason, now, log, notice) => {
+    cancelRequest: async (id, reason, now, log) => {
       const ok = await prisma.$transaction(async (tx) => {
-        const { count } = await tx.usageRequest.updateMany({
-          where: { id, OR: [{ status: { in: ['DRAFT', 'PENDING'] } }, { status: 'APPROVED', startAt: { gt: now }, handover: { is: null } }] },
-          data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: now },
-        });
+        const { count } = await tx.usageRequest.updateMany({ where: { id, status: { in: ['DRAFT', 'PENDING'] } }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: now } });
         if (!count) return false;
         await tx.approvalStep.updateMany({ where: { requestId: id, status: { in: ['PENDING', 'WAITING'] } }, data: { status: 'CANCELLED' } });
-        await tx.roomBooking.updateMany({ where: { requestId: id, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
-        if (notice) {
-          const to = await tx.user.findMany({ where: { status: 'ACTIVE', OR: [{ role: 'FACILITY_STAFF' }, { role: 'APPROVER', organization: { type: 'FACILITY_UNIT' } }] }, select: { id: true } });
-          if (to.length) await tx.notification.createMany({ data: to.map((u) => ({ userId: u.id, requestId: id, title: notice.title, message: notice.message })) });
-        }
         if (log) await audit(tx, log);
         return true;
       });

@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import { CAMPUSES } from '../constants';
 import { ApiError } from '../errors';
 import { facilityRoutes } from './facility';
-import { classSessions, expandSessions, importBatches, nextId, notifications, periodSlots, requests, rooms, SEMESTER } from './db';
+import { classSessions, expandSessions, importBatches, nextId, notifications, periodSlots, requests, rooms, SEMESTER, settings } from './db';
 
 // Máy chủ giả cho các API chưa có ở backend: phòng, yêu cầu, lịch học chính khóa. Mã lỗi và thứ tự kiểm tra theo API Contract v1.0.
 // Khi backend làm xong, đặt VITE_API_MOCK=false để màn hình gọi API thật mà không phải sửa gì khác.
@@ -26,26 +26,30 @@ const addWorkdays = (d, n) => {
 
 // ---- Tra cứu phòng trống (FR-06) ----
 function availableRooms(q) {
+  // Như máy chủ (PR #63): mọi tham số là bộ lọc tùy chọn, from và to đi cùng nhau.
   const details = [];
+  const timed = Boolean(q.get('from') || q.get('to'));
   const from = dayjs(q.get('from'));
   const to = dayjs(q.get('to'));
-  const capacity = Number(q.get('capacity'));
-  if (!q.get('from') || !from.isValid()) details.push({ field: 'from', message: 'Chọn thời gian bắt đầu.' });
-  if (!q.get('to') || !to.isValid()) details.push({ field: 'to', message: 'Chọn thời gian kết thúc.' });
-  if (!capacity || capacity < 1) details.push({ field: 'capacity', message: 'Nhập số người tham dự.' });
-  if (!details.length) {
+  const capacity = q.get('capacity') ? Number(q.get('capacity')) : 0;
+  if (timed && (!q.get('from') || !from.isValid())) details.push({ field: 'from', message: 'Chọn thời gian bắt đầu.' });
+  if (timed && (!q.get('to') || !to.isValid())) details.push({ field: 'to', message: 'Chọn thời gian kết thúc.' });
+  if (q.get('capacity') && !(capacity >= 1)) details.push({ field: 'capacity', message: 'Nhập số người tham dự là số nguyên dương.' });
+  if (timed && !details.length) {
     if (!to.isAfter(from) || !to.isSame(from, 'day')) details.push({ field: 'to', message: 'Giờ kết thúc phải sau giờ bắt đầu và trong cùng ngày.' });
     else if (to.hour() * 60 + to.minute() > 21 * 60 + 30) details.push({ field: 'to', message: 'Giờ kết thúc không muộn hơn 21:30.' });
   }
   if (details.length) throw bad(details);
+  const kw = (q.get('q') || '').trim().toLowerCase();
   const need = (q.get('equipment') || '').split(',').filter(Boolean).map((p) => p.split(':'));
   const items = rooms
     .filter((r) => r.status === 'AVAILABLE' && r.capacity >= capacity)
+    .filter((r) => !kw || `${r.code} ${r.name}`.toLowerCase().includes(kw))
     .filter((r) => !q.get('campus') || r.campus === q.get('campus'))
     .filter((r) => !q.get('roomType') || r.roomType === q.get('roomType'))
     .filter((r) => need.every(([type, qty]) => (r.equipment[type] || 0) >= Number(qty || 1)))
-    .filter((r) => !classSessions.some((s) => s.status === 'ACTIVE' && s.roomCode === r.code && overlap(s.startAt, s.endAt, from, to)))
-    .filter((r) => !requests.some((x) => x.status === 'APPROVED' && x.room.code === r.code && overlap(x.startAt, x.endAt, from, to)))
+    .filter((r) => !timed || !classSessions.some((s) => s.status === 'ACTIVE' && s.roomCode === r.code && overlap(s.startAt, s.endAt, from, to)))
+    .filter((r) => !timed || !requests.some((x) => x.status === 'APPROVED' && x.room.code === r.code && overlap(x.startAt, x.endAt, from, to)))
     .map(({ status, ...r }) => r);
   return paginate(items, q);
 }
@@ -150,7 +154,7 @@ function submitRequest(r) {
   const start = dayjs(r.startAt);
   const end = dayjs(r.endAt);
   const room = rooms.find((x) => x.id === r.room.id);
-  if (start.isBefore(addWorkdays(dayjs(), 3))) throw new ApiError(422, 'LEAD_TIME_VIOLATION', 'Phải gửi yêu cầu trước giờ sử dụng ít nhất 3 ngày làm việc.');
+  if (start.isBefore(addWorkdays(dayjs(), settings.leadWorkdays))) throw new ApiError(422, 'LEAD_TIME_VIOLATION', `Phải gửi yêu cầu trước giờ sử dụng ít nhất ${settings.leadWorkdays} ngày làm việc.`);
   if (!end.isSame(start, 'day') || end.hour() * 60 + end.minute() > 21 * 60 + 30) throw new ApiError(422, 'AFTER_HOURS_LIMIT', 'Thời gian kết thúc không được muộn hơn 21:30 cùng ngày.');
   if (room.status !== 'AVAILABLE') throw new ApiError(409, 'ROOM_UNAVAILABLE', `Phòng ${room.code} hiện không khả dụng.`);
   if (r.participantCount > room.capacity) throw new ApiError(422, 'CAPACITY_EXCEEDED', `Số người tham dự vượt sức chứa của phòng ${room.code} (${room.capacity} chỗ).`);
@@ -351,19 +355,19 @@ const routes = [
     requests.push(r);
     return { request: saveRequest(r, b) };
   }),
-  route('GET', '/requests', (m, q) => paginate(requests.filter((r) => !q.get('status') || r.status === q.get('status')).slice().reverse(), q)),
+  route('GET', '/requests', (m, q) => {
+    const list = requests.filter((r) => !q.get('status') || r.status === q.get('status')).slice().reverse();
+    if (q.get('upcoming') !== '1') return paginate(list, q);
+    // Như máy chủ: chưa hết giờ, chưa trả phòng, sớm nhất trước.
+    const now = dayjs();
+    return paginate(list.filter((r) => dayjs(r.endAt).isAfter(now) && !r.handover?.returnedAt).sort((a, b) => dayjs(a.startAt) - dayjs(b.startAt)), q);
+  }),
   route('GET', '/requests/([^/]+)', (m) => ({ request: withCompeting(findRequest(m[1])) })),
   route('POST', '/requests/([^/]+)/cancel', (m, q, b) => {
     const r = findRequest(m[1]);
-    const given = (b && String(b.reason || '').trim()) || '';
-    // Phiếu đã duyệt hủy được trước giờ bắt đầu khi chưa bàn giao, bắt buộc lý do (giống máy chủ thật).
-    if (r.status === 'APPROVED') {
-      if (r.handover) throw new ApiError(409, 'INVALID_STATE', 'Phòng đã được bàn giao nên không hủy được yêu cầu.');
-      if (!dayjs().isBefore(r.startAt)) throw new ApiError(409, 'INVALID_STATE', 'Chỉ hủy được yêu cầu đã duyệt trước giờ bắt đầu sử dụng.');
-      if (!given) throw new ApiError(400, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ.', [{ field: 'reason', message: 'Nhập lý do hủy yêu cầu đã duyệt.' }]);
-    } else if (!['DRAFT', 'PENDING'].includes(r.status)) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
+    if (!['DRAFT', 'PENDING'].includes(r.status)) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn hủy được.');
     r.status = 'CANCELLED';
-    r.cancelReason = given || 'Người đăng ký hủy yêu cầu';
+    r.cancelReason = (b && String(b.reason || '').trim()) || 'Người đăng ký hủy yêu cầu';
     r.steps = r.steps.map((s) => (['PENDING', 'WAITING'].includes(s.status) ? { ...s, status: 'CANCELLED' } : s));
     return { request: r };
   }),

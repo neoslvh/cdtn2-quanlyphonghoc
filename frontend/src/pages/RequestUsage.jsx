@@ -12,11 +12,10 @@ const items = (list) => list.map((e) => <Tag key={e.assetCode} color={EQUIPMENT_
 
 // Quét QR qua ZXing để hỗ trợ cả Safari iPhone, Chrome Android và máy tính.
 // BarcodeDetector chỉ có trên một số trình duyệt nên không dùng làm cách quét duy nhất.
-function QrScanner({ open, onResult, onClose }) {
+// Luôn ưu tiên camera sau, không cho chọn camera: người dùng chỉ cần hướng vào mã. Không quét được thì bấm Nhập mã.
+function QrScanner({ open, onResult, onClose, onManual, afterClose }) {
   const video = useRef(null);
   const [error, setError] = useState(null);
-  const [cameras, setCameras] = useState([]);
-  const [cameraId, setCameraId] = useState(null);
   // Giữ hàm nhận kết quả trong ref để camera không bị mở lại mỗi lần trang cha vẽ lại.
   const done = useRef(onResult);
   done.current = onResult;
@@ -28,15 +27,11 @@ function QrScanner({ open, onResult, onClose }) {
     (async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Trình duyệt này không cho phép mở camera. Hãy nhập mã in dưới hình QR.');
+          throw new Error('Trình duyệt này không cho phép mở camera. Bấm Nhập mã để nhập mã in dưới hình QR.');
         }
         const reader = new BrowserQRCodeReader();
         controls = await reader.decodeFromConstraints(
-          {
-            video: cameraId
-              ? { deviceId: { exact: cameraId } }
-              : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-          },
+          { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
           video.current,
           (result) => {
             if (result && !stopped) {
@@ -46,20 +41,11 @@ function QrScanner({ open, onResult, onClose }) {
             }
           },
         );
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        if (!stopped) {
-          setCameras(devices
-            .filter((device) => device.kind === 'videoinput')
-            .map((device, index) => ({
-              value: device.deviceId,
-              label: device.label || `Camera ${index + 1}`,
-            })));
-        }
       } catch (e) {
         if (!stopped) {
           setError(e.name === 'NotAllowedError'
-            ? 'Chưa được cấp quyền dùng camera. Hãy cho phép Camera trong cài đặt trình duyệt rồi thử lại.'
-            : `Không thể mở camera: ${e.message || 'Hãy nhập mã in dưới hình QR.'}`);
+            ? 'Chưa được cấp quyền dùng camera. Cho phép Camera trong cài đặt trình duyệt rồi thử lại, hoặc bấm Nhập mã.'
+            : `Không mở được camera${e.message ? ` (${e.message})` : ''}. Bấm Nhập mã để nhập mã in dưới hình QR.`);
         }
       }
     })();
@@ -67,21 +53,14 @@ function QrScanner({ open, onResult, onClose }) {
       stopped = true;
       controls?.stop();
     };
-  }, [open, cameraId]);
+  }, [open]);
   return (
-    <Modal title="Quét mã QR của phòng" open={open} onCancel={onClose} footer={<Button onClick={onClose}>Đóng</Button>} destroyOnHidden>
+    <Modal title="Quét mã QR của phòng" open={open} onCancel={onClose} focusTriggerAfterClose={false} afterClose={afterClose} destroyOnHidden
+      footer={<Button onClick={onManual}>Nhập mã</Button>}>
       {error ? <Alert type="warning" showIcon title={error} /> : (
         <>
           <video ref={video} className="qr-video" autoPlay muted playsInline />
-          {cameras.length > 1 && (
-            <Select
-              value={cameraId}
-              placeholder="Tự chọn camera (ưu tiên camera sau)"
-              options={[{ value: null, label: 'Tự chọn camera' }, ...cameras]}
-              onChange={setCameraId}
-              style={{ width: '100%', marginTop: 12 }}
-            />
-          )}
+          <p className="note">Hướng camera vào mã QR dán tại cửa phòng.</p>
         </>
       )}
     </Modal>
@@ -89,7 +68,8 @@ function QrScanner({ open, onResult, onClose }) {
 }
 
 // Báo hỏng thiết bị trong phòng đang sử dụng (FR-19): chọn thiết bị, mô tả, ảnh minh chứng tùy chọn.
-function IncidentModal({ r, open, onClose }) {
+// equipmentId chọn sẵn thiết bị khi mở từ trang mã QR của thiết bị (SRS mục 3.3).
+export function IncidentModal({ r, open, onClose, equipmentId }) {
   const [form] = Form.useForm();
   const [items, setItems] = useState(null);
   const [files, setFiles] = useState([]);
@@ -100,10 +80,11 @@ function IncidentModal({ r, open, onClose }) {
     setError(null);
     setFiles([]);
     form.resetFields();
+    if (equipmentId) form.setFieldsValue({ equipmentId });
     api(`/rooms/${r.room.id}`)
       .then((d) => setItems(d.room.equipmentItems || []))
       .catch(() => setItems([]));
-  }, [open, r, form]);
+  }, [open, r, form, equipmentId]);
 
   const send = async (v) => {
     setBusy(true);
@@ -158,6 +139,15 @@ export default function RequestUsage({ r, owner, onChange }) {
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Máy có camera thì mời quét trước; không có (máy tính bàn, trình duyệt chặn) thì chỉ để ô nhập mã.
+  const [hasCamera, setHasCamera] = useState(false);
+  // Bấm Nhập mã trong khung quét: đóng khung xong (hết hiệu ứng) mới đặt con trỏ vào ô nhập mã.
+  const toInput = useRef(false);
+  useEffect(() => {
+    const media = navigator.mediaDevices;
+    if (!media?.getUserMedia || !media.enumerateDevices) return;
+    media.enumerateDevices().then((list) => setHasCamera(list.some((d) => d.kind === 'videoinput'))).catch(() => {});
+  }, []);
   if (r.status !== 'APPROVED') return null;
 
   const checkin = async (qrToken) => {
@@ -179,7 +169,7 @@ export default function RequestUsage({ r, owner, onChange }) {
   const canCheckin = Boolean(h) && !returned && !r.checkin;
   const canReport = Boolean(r.checkin) && !returned;
   return (
-    <div className="panel no-print">
+    <div className="panel no-print" id="su-dung-phong">
       <h2>Sử dụng phòng</h2>
       <Descriptions column={1} size="small" bordered>
         <Descriptions.Item label="Bàn giao">{h ? `${at(h.handedOverAt)}${h.handedOverBy ? `, ${h.handedOverBy}` : ''}${h.conditionNote ? `. ${h.conditionNote}` : ''}` : 'Chưa bàn giao'}</Descriptions.Item>
@@ -193,15 +183,20 @@ export default function RequestUsage({ r, owner, onChange }) {
           {error && (isApiPending(error) ? <PendingApi what="check-in bằng QR" jira="SCRUM-23" /> : <Alert type="error" showIcon title={error.message} style={{ margin: '12px 0' }} />)}
           {!h && <Alert type="info" showIcon style={{ margin: '12px 0' }} title="Phòng chưa được bàn giao" description="Nhân viên cơ sở vật chất bàn giao phòng xong thì mới check-in được bằng mã QR dán tại phòng." />}
           {canCheckin && (
-            <div className="form-row" style={{ marginTop: 12 }}>
-              <Input size="large" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Mã QR dán tại phòng" aria-label="Mã QR phòng" onPressEnter={() => checkin(token)} />
-              <Button size="large" style={{ flex: '0 0 auto' }} onClick={() => setScanning(true)}>Quét QR</Button>
-              <Button size="large" type="primary" style={{ flex: '0 0 auto' }} loading={busy} onClick={() => checkin(token)}>Xác nhận check-in</Button>
+            <div style={{ marginTop: 12 }}>
+              {hasCamera && <Button size="large" type="primary" block onClick={() => setScanning(true)}>Quét QR</Button>}
+              <p className="note">{hasCamera ? 'Hoặc nhập mã in dưới hình QR:' : 'Máy này không có camera. Nhập mã in dưới hình QR dán tại cửa phòng:'}</p>
+              <div className="form-row">
+                <Input id="checkin-qr" size="large" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Mã QR dán tại phòng" aria-label="Mã QR phòng" onPressEnter={() => checkin(token)} />
+                <Button size="large" type={hasCamera ? 'default' : 'primary'} style={{ flex: '0 0 auto' }} loading={busy} onClick={() => checkin(token)}>Xác nhận check-in</Button>
+              </div>
             </div>
           )}
           <p className="note">Thứ tự sử dụng phòng: nhận bàn giao, check-in đúng phòng trong khung giờ đã duyệt, báo hỏng nếu thiết bị có sự cố, cuối cùng trả phòng cho nhân viên cơ sở vật chất. Báo hỏng được sau khi đã check-in và trước khi trả phòng.</p>
           {canReport && <Button onClick={() => setReporting(true)}>Báo hỏng thiết bị</Button>}
-          <QrScanner open={scanning} onClose={() => setScanning(false)} onResult={(v) => { setScanning(false); setToken(v); checkin(v); }} />
+          <QrScanner open={scanning} onClose={() => setScanning(false)} onResult={(v) => { setScanning(false); setToken(v); checkin(v); }}
+            onManual={() => { toInput.current = true; setScanning(false); }}
+            afterClose={() => { if (toInput.current) document.getElementById('checkin-qr')?.focus(); toInput.current = false; }} />
           <IncidentModal r={r} open={reporting} onClose={() => setReporting(false)} />
         </>
       )}

@@ -2,7 +2,7 @@ const { ApiError } = require('../errors');
 const { isUuid, validation } = require('../http');
 const { toRequest, reqCode } = require('./requestService');
 
-// Tầng service: duyệt phiếu theo chuỗi đơn vị (FR-10, FR-11). Mỗi bước chỉ do APPROVER của đơn vị đó quyết định.
+// Tầng service: duyệt phiếu theo chuỗi đơn vị (FR-10, FR-11). Mỗi bước chỉ do người duyệt (APPROVER, hoặc FACILITY_STAFF) thuộc đơn vị đó quyết định.
 function createApprovalService({ repo, availability, clock = () => new Date() }) {
   // Phiếu đang chờ và bước đang chờ của nó. Người không thuộc đơn vị của bước hiện tại thấy 403.
   async function target(user, id) {
@@ -10,8 +10,8 @@ function createApprovalService({ repo, availability, clock = () => new Date() })
     if (!r) throw new ApiError(404, 'NOT_FOUND', 'Không tìm thấy yêu cầu.');
     const step = r.steps.find((s) => s.status === 'PENDING');
     if (r.status !== 'PENDING' || !step) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu không còn ở trạng thái chờ duyệt.');
-    // BR-07: đã đến giờ bắt đầu thì không duyệt hay từ chối nữa, kể cả khi tác vụ hết hạn chưa kịp chạy.
-    if (r.startAt <= clock()) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu đã đến giờ bắt đầu mà chưa duyệt xong nên đã hết hạn.');
+    // BR-07: đã đến giờ bắt đầu thì không duyệt hay từ chối nữa, kể cả khi tác vụ tự hủy chưa kịp chạy.
+    if (r.startAt <= clock()) throw new ApiError(409, 'INVALID_STATE', 'Yêu cầu đã đến giờ bắt đầu mà chưa duyệt xong nên đã bị hệ thống tự hủy.');
     if (step.approverOrgId !== user.organizationId) throw new ApiError(403, 'FORBIDDEN', 'Bước duyệt hiện tại không thuộc đơn vị của bạn.');
     return { r, step };
   }

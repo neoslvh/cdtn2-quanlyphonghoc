@@ -1,4 +1,4 @@
-// Test tích hợp trên PostgreSQL thật cho SCRUM-31 (hết hạn BR-07), SCRUM-32 (lý do từ chối), SCRUM-33 (lớp trùng giữa hai lần nhập).
+// Test tích hợp trên PostgreSQL thật cho SCRUM-31 (tự hủy BR-07), SCRUM-32 (lý do từ chối), SCRUM-33 (lớp trùng giữa hai lần nhập).
 // Chỉ chạy khi RUN_PG_TESTS=1.
 const { PrismaClient } = require('@prisma/client');
 const { createDb } = require('../../src/repositories');
@@ -48,17 +48,17 @@ maybe('ba lỗi Sprint 5 trên PostgreSQL thật', () => {
   // Dời giờ của phiếu về quá khứ, như khi thời gian trôi qua mà phiếu chưa được duyệt xong.
   const makeOverdue = (id) => prisma.$executeRaw`UPDATE usage_request SET start_at = now() - interval '1 hour', end_at = now() WHERE id = ${id}::uuid`;
 
-  test('SCRUM-31 phiếu quá giờ: duyệt bị chặn; tác vụ chuyển EXPIRED, hủy bước, gửi thông báo, ghi nhật ký đúng một lần', async () => {
+  test('SCRUM-31 phiếu quá giờ: duyệt bị chặn; tác vụ tự hủy kèm lý do, hủy bước, gửi thông báo, ghi nhật ký đúng một lần', async () => {
     const id = await submitted('quá giờ', 1);
     const keep = await submitted('còn hạn', 2);
     await makeOverdue(id);
     await expect(approvals.approve(pdt, id, {})).rejects.toMatchObject({ code: 'INVALID_STATE' });
-    const [first, second] = await Promise.all([requests.expireOverdue(), requests.expireOverdue()]);
+    const [first, second] = await Promise.all([requests.cancelOverdue(), requests.cancelOverdue()]);
     expect(first + second).toBeGreaterThanOrEqual(1);
     const r = await prisma.usageRequest.findUnique({ where: { id }, include: { steps: true } });
-    expect([r.status, r.steps.map((s) => s.status).sort()]).toEqual(['EXPIRED', ['CANCELLED', 'CANCELLED']]);
-    expect(await prisma.notification.count({ where: { requestId: id, title: 'Yêu cầu sử dụng phòng đã hết hạn' } })).toBe(1);
-    expect(await prisma.auditLog.count({ where: { entityId: id, action: 'REQUEST_EXPIRED' } })).toBe(1);
+    expect([r.status, r.cancelReason, r.steps.map((s) => s.status).sort()]).toEqual(['CANCELLED', 'Hệ thống tự hủy vì đến giờ bắt đầu sử dụng mà chưa được duyệt xong.', ['CANCELLED', 'CANCELLED']]);
+    expect(await prisma.notification.count({ where: { requestId: id, title: 'Yêu cầu sử dụng phòng bị hủy' } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { entityId: id, action: 'REQUEST_AUTO_CANCELLED' } })).toBe(1);
     expect((await prisma.usageRequest.findUnique({ where: { id: keep } })).status).toBe('PENDING');
   });
 

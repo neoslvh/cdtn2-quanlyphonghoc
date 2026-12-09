@@ -36,6 +36,25 @@ describe('SCRUM-22: bàn giao và nhận trả', () => {
     expect(own.body.items.map((r) => r.id)).toEqual([mine]);
   });
 
+  test('upcoming=1: chỉ phiếu chưa hết giờ, chưa trả phòng, sớm nhất trước (mục Phòng sắp dùng ở Trang chủ)', async () => {
+    const ctx = setup();
+    const at = (id, d, h) => Object.assign(ctx.db.requests.find((r) => r.id === id), { startAt: fromVN(2026, 11, d, h), endAt: fromVN(2026, 11, d, h + 2) });
+    const later = await created(ctx);
+    at(later, 12, 8);
+    const soon = await created(ctx);
+    at(soon, 10, 8);
+    const now = await created(ctx); // 08:00 đến 10:00 hôm nay, đang trong giờ
+    const past = await created(ctx);
+    at(past, 8, 8);
+    const returned = await created(ctx);
+    at(returned, 11, 8);
+    ctx.db.requests.find((r) => r.id === returned).handover = { handedOverAt: fromVN(2026, 11, 9, 6), handedBy: { fullName: 'NV' }, conditionNote: null, handoverItems: [], returnedAt: fromVN(2026, 11, 9, 7), returner: { fullName: 'NV' }, returnNote: null, returnItems: [] };
+    const res = await request(ctx.app).get('/api/requests?status=APPROVED&upcoming=1').set(ctx.requester.auth);
+    expect([res.status, res.body.total, res.body.items.map((r) => r.id)]).toEqual([200, 3, [now, soon, later]]);
+    const all = await request(ctx.app).get('/api/requests?status=APPROVED').set(ctx.requester.auth);
+    expect(all.body.total).toBe(5);
+  });
+
   test('bàn giao rồi nhận trả: lưu người, thời điểm, ghi chú và tình trạng thiết bị trước, sau; người đăng ký xem lại được biên bản', async () => {
     const ctx = setup();
     const id = await created(ctx);

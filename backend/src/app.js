@@ -5,6 +5,7 @@ const { ApiError } = require('./errors');
 const { createGuards } = require('./guards');
 const { approvalRoutes } = require('./routes/approvals');
 const { approvalRuleRoutes } = require('./routes/approvalRules');
+const { organizationRoutes } = require('./routes/organizations');
 const { auditRoutes } = require('./routes/audit');
 const { availabilityRoutes } = require('./routes/availability');
 const { equipmentRoutes } = require('./routes/equipment');
@@ -17,6 +18,7 @@ const { scheduleRoutes } = require('./routes/schedule');
 const { createDiskStorage } = require('./storage');
 const { createApprovalService } = require('./services/approvalService');
 const { createApprovalRuleService } = require('./services/approvalRuleService');
+const { createOrganizationService } = require('./services/organizationService');
 const { createAuditService } = require('./services/auditService');
 const { createAvailabilityService } = require('./services/availabilityService');
 const { createEquipmentService } = require('./services/equipmentService');
@@ -29,7 +31,7 @@ const { createRoomService } = require('./services/roomService');
 
 // db được truyền vào để kiểm thử được lớp HTTP mà không cần cơ sở dữ liệu thật.
 // storage lưu tệp đính kèm, clock cho phép kiểm thử cố định thời gian hiện tại.
-function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcryptRounds, limiter, allowRegistration, storage = createDiskStorage(process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads')), clock }) {
+function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcryptRounds, limiter, allowRegistration, mailer, appUrl, mailTimeoutMs, storage = createDiskStorage(process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads')), clock }) {
   const app = express();
   app.use(express.json());
   const guards = createGuards({ db, jwtSecret });
@@ -43,7 +45,7 @@ function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcrypt
     }
   });
 
-  app.use('/api', authRoutes({ db, jwtSecret, bcryptRounds, limiter, allowRegistration }));
+  app.use('/api', authRoutes({ db, jwtSecret, bcryptRounds, limiter, allowRegistration, mailer, appUrl, mailTimeoutMs }));
   // /rooms/available phải đứng trước /rooms/:id.
   const availability = createAvailabilityService(db);
   app.use('/api', availabilityRoutes({ service: availability, guards }));
@@ -52,6 +54,7 @@ function createApp({ db, jwtSecret = 'khoa-bi-mat-chi-dung-khi-kiem-thu', bcrypt
   app.use('/api', scheduleRoutes({ service: createScheduleService({ repo: db, availability }), guards }));
   app.use('/api', notificationRoutes({ service: createNotificationService(db), guards }));
   app.use('/api', approvalRuleRoutes({ service: createApprovalRuleService({ repo: db }), guards }));
+  app.use('/api', organizationRoutes({ service: createOrganizationService({ repo: db }), guards }));
   app.use('/api', reportRoutes({ service: createReportService({ repo: db }), guards }));
   app.use('/api', auditRoutes({ service: createAuditService(db), guards }));
   app.use('/api', roomRoutes({ service: createRoomService(db, clock), guards }));

@@ -152,6 +152,13 @@ describe('quy tắc duyệt và báo cáo', () => {
     await call('PATCH', `/approval-rules/${evening.id}`, { active: true });
   });
 
+  test('cấu hình số ngày làm việc gửi trước (BR-02): mặc định 3, ngoài 0 đến 30 bị từ chối', async () => {
+    expect(await call('GET', '/settings')).toEqual({ leadWorkdays: 3 });
+    await fails(call('PATCH', '/settings', { leadWorkdays: 31 }), 400, 'VALIDATION_ERROR');
+    expect(await call('PATCH', '/settings', { leadWorkdays: 5 })).toEqual({ leadWorkdays: 5 });
+    await call('PATCH', '/settings', { leadWorkdays: 3 });
+  });
+
   test('báo cáo đếm yêu cầu theo trạng thái và giờ sử dụng phòng trong khoảng thời gian', async () => {
     const r = await approved();
     const from = encodeURIComponent(dayjs().format());

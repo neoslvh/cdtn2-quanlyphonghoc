@@ -68,7 +68,7 @@ describe('tra cứu phòng trống (BR-01, BR-08, BR-10)', () => {
 
 describe('kiểm tra tham số', () => {
   test.each([
-    ['thiếu khung giờ và số người', {}, ['capacity', 'from', 'to']],
+    ['thiếu giờ bắt đầu khi đã chọn giờ kết thúc', { to: at(10).toISOString() }, ['from']],
     ['kết thúc trước bắt đầu', { to: at(7).toISOString() }, ['to']],
     ['khác ngày', { to: fromVN(2026, 11, 11, 9).toISOString() }, ['to']],
     ['kết thúc sau 21:30', { from: at(20).toISOString(), to: at(22).toISOString() }, ['to']],
