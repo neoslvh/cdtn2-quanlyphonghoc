@@ -3,7 +3,7 @@
   --vlu-red-dark: #b81a2b;
   --vlu-navy: #101129;
   --vlu-navy-2: #1f2251;
-  --vlu-gray: #797a97;
+  --vlu-gray: #63647f;
   --vlu-line: #c8cfef;
   --vlu-soft: #f5f6fc;
 }
@@ -44,13 +44,13 @@ body { margin: 0; font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; colo
 .app-top nav a.active { border-bottom-color: var(--vlu-red); }
 .app-user-link { font-size: 13px; white-space: nowrap; }
 .app-top nav a { padding: 8px 14px; border-radius: 8px; color: var(--vlu-navy); font-weight: 600; font-size: 14px; text-decoration: none; }
-.app-top nav a.active, .app-top nav a:hover { background: #fdecee; color: var(--vlu-red); }
+.app-top nav a.active, .app-top nav a:hover { background: #fdecee; color: var(--vlu-red-dark); }
 .app-user { display: flex; align-items: center; gap: 12px; font-size: 14px; }
 .app-user b { display: block; color: var(--vlu-navy); line-height: 1.2; }
 .app-user small { color: var(--vlu-gray); }
 .app-band { background: var(--vlu-red); color: #fff; padding: 28px 32px; }
 .app-band h1 { margin: 0; font-size: 26px; font-weight: 800; color: #fff; }
-.app-band p { margin: 4px 0 0; opacity: 0.9; }
+.app-band p { margin: 4px 0 0; }
 .app-content { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
 .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .tile { background: #fff; border: 1px solid var(--vlu-line); border-radius: 12px; padding: 20px; }
@@ -143,3 +143,10 @@ body { margin: 0; font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; colo
 }
 /* Thẻ trong bảng mô tả (mã tài sản dài không có dấu cách) được xuống dòng trong ô, không đẩy bảng tràn khỏi khung trên điện thoại. */
 .ant-descriptions-item-content .ant-tag { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+
+/* Chữ của thẻ trạng thái màu nhạt đạt tương phản 4.5:1 (WCAG AA) trên nền thẻ. */
+:root .ant-tag.ant-tag-green:not(.ant-tag-disabled) { color: #237804; }
+:root .ant-tag.ant-tag-orange:not(.ant-tag-disabled) { color: #ad4e00; }
+:root .ant-tag.ant-tag-gold:not(.ant-tag-disabled) { color: #874d00; }
+:root .ant-tag.ant-tag-cyan:not(.ant-tag-disabled) { color: #006d75; }
+.result-title { margin: 0; font-size: 24px; font-weight: 600; color: var(--vlu-navy); }
