@@ -109,7 +109,7 @@ export default function Approvals() {
     scope === 'handled'
       ? { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (v) => <Tag color={REQUEST_STATUS[v][0]}>{REQUEST_STATUS[v][1]}</Tag> }
       : null,
-    { title: '', width: 120, render: (_, r) => (scope === 'handled' ? <Link to={`/requests/${r.id}`}>Xem chi tiết</Link> : <Button type="link" size="small" onClick={() => open(r)}>Xem và xử lý</Button>) },
+    { title: 'Thao tác', width: 120, render: (_, r) => (scope === 'handled' ? <Link to={`/requests/${r.id}`}>Xem chi tiết</Link> : <Button type="link" size="small" onClick={() => open(r)}>Xem và xử lý</Button>) },
   ].filter(Boolean);
 
   return (

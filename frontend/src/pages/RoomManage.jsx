@@ -70,12 +70,12 @@ export default function RoomManage() {
         <div className="panel">
           <h2>Danh sách phòng</h2>
           <div className="form-row">
-            <Input.Search size="large" allowClear placeholder="Tìm theo mã hoặc tên phòng" onSearch={setF('q')} />
-            <Select size="large" allowClear placeholder="Mọi cơ sở" onChange={setF('campus')} options={CAMPUSES.map((c) => ({ value: c, label: c }))} />
-            <Select size="large" allowClear placeholder="Mọi tòa" onChange={(v) => setF('building')(v ? v.replace('Tòa ', '') : v)} options={buildings.map((b) => ({ value: b, label: b }))} />
-            <InputNumber size="large" min={1} placeholder="Sức chứa từ" style={{ minWidth: 130 }} onChange={(v) => setF('minCapacity')(v || undefined)} />
-            <Select size="large" allowClear placeholder="Mọi loại phòng" onChange={setF('roomType')} options={options(ROOM_TYPE)} />
-            <Select size="large" allowClear placeholder="Mọi trạng thái" onChange={setF('status')} options={options(ROOM_STATUS)} />
+            <Input.Search size="large" allowClear aria-label="Tìm theo mã hoặc tên phòng" placeholder="Tìm theo mã hoặc tên phòng" onSearch={setF('q')} />
+            <Select size="large" allowClear aria-label="Lọc theo cơ sở" placeholder="Mọi cơ sở" onChange={setF('campus')} options={CAMPUSES.map((c) => ({ value: c, label: c }))} />
+            <Select size="large" allowClear aria-label="Lọc theo tòa" placeholder="Mọi tòa" onChange={(v) => setF('building')(v ? v.replace('Tòa ', '') : v)} options={buildings.map((b) => ({ value: b, label: b }))} />
+            <InputNumber size="large" min={1} aria-label="Sức chứa từ" placeholder="Sức chứa từ" style={{ minWidth: 130 }} onChange={(v) => setF('minCapacity')(v || undefined)} />
+            <Select size="large" allowClear aria-label="Lọc theo loại phòng" placeholder="Mọi loại phòng" onChange={setF('roomType')} options={options(ROOM_TYPE)} />
+            <Select size="large" allowClear aria-label="Lọc theo trạng thái" placeholder="Mọi trạng thái" onChange={setF('status')} options={options(ROOM_STATUS)} />
             <Button type="primary" size="large" style={{ flex: '0 0 auto' }} onClick={() => open({})}>Thêm phòng</Button>
           </div>
           {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
@@ -106,7 +106,7 @@ export default function RoomManage() {
               },
               { title: 'Trạng thái', dataIndex: 'status', width: 130, render: (v) => <Tag color={ROOM_STATUS[v][0]}>{ROOM_STATUS[v][1]}</Tag> },
               {
-                title: '',
+                title: 'Thao tác',
                 width: 170,
                 render: (_, room) => (
                   <>

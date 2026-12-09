@@ -227,8 +227,8 @@ export default function RequestForm() {
               <Form.Item label="Đơn vị đăng ký" name="organizationId" rules={[{ required: true, message: 'Chọn đơn vị' }]} className="grow2">
                 <Select size="large" showSearch={{ optionFilterProp: 'label' }} placeholder="Chọn khoa hoặc phòng ban" options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
               </Form.Item>
-              <Form.Item label="Người đề xuất">
-                <Input size="large" value={user.fullName} readOnly />
+              <Form.Item label="Người đề xuất" htmlFor="requester-name">
+                <Input id="requester-name" size="large" value={user.fullName} readOnly />
               </Form.Item>
             </div>
             <div className="form-row">

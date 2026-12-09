@@ -93,7 +93,7 @@ export default function AdminUsers() {
       title: 'Vai trò',
       dataIndex: 'role',
       render: (role, u) => (
-        <Select value={role} style={{ width: 210 }} disabled={u.id === me.id} onChange={(v) => update(u.id, { role: v })} options={roleOptions} />
+        <Select value={role} aria-label={`Vai trò của ${u.fullName}`} style={{ width: 210 }} disabled={u.id === me.id} onChange={(v) => update(u.id, { role: v })} options={roleOptions} />
       ),
     },
     {
@@ -107,7 +107,7 @@ export default function AdminUsers() {
       ),
     },
     {
-      title: '',
+      title: 'Thao tác',
       render: (_, u) => (
         <Space wrap>
           {u.id !== me.id && u.status !== 'ACTIVE' && <Button type="primary" onClick={() => update(u.id, { status: 'ACTIVE' })}>{u.status === 'PENDING' ? 'Duyệt' : 'Mở khóa'}</Button>}

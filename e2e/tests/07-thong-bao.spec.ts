@@ -33,7 +33,7 @@ test.describe('E2E-09 thông báo (PB-14)', () => {
     expect(await unread(request)).toBe(1);
 
     await loginAs(page, request, ACCOUNTS.requester.email, '/');
-    const bell = page.getByRole('link', { name: 'Thông báo, 1 chưa đọc' });
+    const bell = page.getByRole('link', { name: 'Thông báo 1 chưa đọc' });
     await expect(bell).toBeVisible();
     await bell.click();
     await expect(page).toHaveURL(/\/notifications$/);
@@ -57,7 +57,7 @@ test.describe('E2E-09 thông báo (PB-14)', () => {
     const reason = `Mở là đọc ${runTag()}`;
     const r = await rejectedRequest(request, reason, 53);
     await loginAs(page, request, ACCOUNTS.requester.email, '/notifications');
-    await expect(page.getByRole('link', { name: 'Thông báo, 1 chưa đọc' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Thông báo 1 chưa đọc' })).toBeVisible();
     await page.locator('.notice').filter({ hasText: reason }).getByRole('link', { name: 'Xem yêu cầu' }).click();
     await expect(page).toHaveURL(new RegExp(`/requests/${r.id}$`));
     await expect(page.getByRole('link', { name: 'Thông báo', exact: true })).toBeVisible();

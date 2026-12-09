@@ -96,7 +96,7 @@ export default function Equipment() {
               { title: 'Phòng', dataIndex: ['room', 'code'], width: 100, render: (v) => v || 'Kho' },
               { title: 'Tình trạng', dataIndex: 'status', width: 130, render: (v) => <Tag color={EQUIPMENT_STATUS[v]?.[0]}>{EQUIPMENT_STATUS[v]?.[1] || v}</Tag> },
               {
-                title: '',
+                title: 'Thao tác',
                 width: 150,
                 render: (_, e) => (
                   <>

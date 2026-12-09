@@ -45,8 +45,8 @@ const columns = (onPick, onSchedule, timed) => [
     render: (eq) => Object.entries(eq).map(([t, n]) => <Tag key={t}>{EQUIPMENT[t] || t} x{n}</Tag>),
   },
   ...(timed ? [{ title: 'Trạng thái', width: 110, render: () => <Tag color="green">Còn trống</Tag> }] : []),
-  { title: '', width: 70, render: (_, room) => <Button type="link" size="small" onClick={() => onSchedule(room)}>Lịch</Button> },
-  ...(onPick ? [{ title: '', width: 90, render: (_, room) => <Button type="primary" size="small" onClick={() => onPick(room)}>Chọn</Button> }] : []),
+  { title: 'Thao tác', width: 70, render: (_, room) => <Button type="link" size="small" onClick={() => onSchedule(room)}>Lịch</Button> },
+  ...(onPick ? [{ title: 'Thao tác', width: 90, render: (_, room) => <Button type="primary" size="small" onClick={() => onPick(room)}>Chọn</Button> }] : []),
 ];
 
 // WF-02: tra cứu phòng (FR-06). Mở trang là thấy mọi phòng đang dùng được; khung giờ, số người, cơ sở, loại phòng, thiết bị và

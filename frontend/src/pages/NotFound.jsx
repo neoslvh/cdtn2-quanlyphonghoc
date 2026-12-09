@@ -6,7 +6,7 @@ export default function NotFound() {
   const navigate = useNavigate();
   return (
     <div className="app-content">
-      <Result status="404" title="Không tìm thấy trang" subTitle="Đường dẫn không đúng hoặc trang đã được chuyển đi." extra={<Button type="primary" onClick={() => navigate('/')}>Về trang chủ</Button>} />
+      <Result status="404" title={<h1 className="result-title">Không tìm thấy trang</h1>} subTitle="Đường dẫn không đúng hoặc trang đã được chuyển đi." extra={<Button type="primary" onClick={() => navigate('/')}>Về trang chủ</Button>} />
     </div>
   );
 }
