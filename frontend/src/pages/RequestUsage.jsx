@@ -14,16 +14,21 @@ const items = (list) => list.map((e) => <Tag key={e.assetCode} color={EQUIPMENT_
 // BarcodeDetector chỉ có trên một số trình duyệt nên không dùng làm cách quét duy nhất.
 // Luôn ưu tiên camera sau, không cho chọn camera: người dùng chỉ cần hướng vào mã. Không quét được thì bấm Nhập mã.
 function QrScanner({ open, onResult, onClose, onManual, afterClose }) {
-  const video = useRef(null);
+  // Hộp thoại gắn thẻ video sau khi effect mở chạy; giữ thẻ trong state để chỉ mở camera khi thẻ đã có.
+  // Không có thẻ thì ZXing tự tạo thẻ video ẩn, camera vẫn bật nhưng khung xem trước đen.
+  const [video, setVideo] = useState(null);
   const [error, setError] = useState(null);
   // Giữ hàm nhận kết quả trong ref để camera không bị mở lại mỗi lần trang cha vẽ lại.
   const done = useRef(onResult);
   done.current = onResult;
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) {
+      setError(null);
+      return undefined;
+    }
+    if (!video) return undefined;
     let controls;
     let stopped = false;
-    setError(null);
     (async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
@@ -32,7 +37,7 @@ function QrScanner({ open, onResult, onClose, onManual, afterClose }) {
         const reader = new BrowserQRCodeReader();
         controls = await reader.decodeFromConstraints(
           { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
-          video.current,
+          video,
           (result) => {
             if (result && !stopped) {
               stopped = true;
@@ -53,13 +58,13 @@ function QrScanner({ open, onResult, onClose, onManual, afterClose }) {
       stopped = true;
       controls?.stop();
     };
-  }, [open]);
+  }, [open, video]);
   return (
     <Modal title="Quét mã QR của phòng" open={open} onCancel={onClose} focusTriggerAfterClose={false} afterClose={afterClose} destroyOnHidden
       footer={<Button onClick={onManual}>Nhập mã</Button>}>
       {error ? <Alert type="warning" showIcon title={error} /> : (
         <>
-          <video ref={video} className="qr-video" autoPlay muted playsInline />
+          <video ref={setVideo} className="qr-video" autoPlay muted playsInline />
           <p className="note">Hướng camera vào mã QR dán tại cửa phòng.</p>
         </>
       )}
